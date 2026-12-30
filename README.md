@@ -2,7 +2,11 @@
 
 A small arcade shooter: the 2D playfield sits at waist height and slopes up and away from you, and everything on it is 3D. It runs in any desktop browser and in WebXR on Apple Vision Pro. three.js 0.188 is in `vendor/`, so there is no build step.
 
-## Run
+**Play:** https://bartreardon.github.io/neon_swarm/ (desktop browsers, and Safari on Apple Vision Pro for VR)
+
+Pushing to `main` publishes it: the Pages workflow regenerates the music list, so new tracks just need a commit and push.
+
+## Run locally
 
     python3 serve.py
 
