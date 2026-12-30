@@ -30,19 +30,22 @@ The CA's private key lives in `~/Library/Application Support/mkcert`. Anything h
 | Move | ←/→ or A/D | left stick / d-pad |
 | Fire | Space | A or RT |
 | Start / resume | Enter / Space | A |
-| Pause menu | Esc | Menu |
-| Exit VR | | B (in the pause menu) |
+| Menu (pauses) | Esc | Menu |
+| Menu: move / change / select / back | arrows, Enter, Backspace (or click) | d-pad or stick, A, B |
 | Recenter (VR) | C | Y |
 | Star motion on/off | M | X |
 | Playfield tilt | `[` `]` | LB / RB |
-| Playfield height | `-` `=` | d-pad ↑/↓ (in the pause menu) |
-| Playfield distance | `,` `.` | d-pad ←/→ (in the pause menu) |
-| Reset playfield | R | |
-| Music volume | N | LT |
-| Effects volume | V | RT (in the pause menu) |
+| Playfield height | `-` `=` | (menu) |
+| Playfield distance | `,` `.` | (menu) |
+| Reset playfield | R | (menu) |
+| Music / effects volume | N / V | (menu) |
 | Perf readout | P | View |
 | Stereo bench | B | |
 | Stress level 0–4 | T | |
+
+The menu has the volumes, a **jukebox** that plays any track on its own, an **enemy guide** that shows every enemy and power-up up close with its points, the playfield layout, and (in VR) Exit VR.
+
+**Hands only (VR):** no controller needed. Pinch anywhere to fire, and keep pinching while you move your hand left and right to steer, like dragging on a trackpad. Pinch on the title screen to start. To open the menu, look at the MENU button by the near left corner of the playfield and pinch; in the menu, look at a row and pinch. A controller or keyboard is still the better way to play.
 
 Drag with the mouse to look around; double-click resets the view. The game pauses itself when the tab is hidden or the headset's system overlay opens.
 
@@ -57,10 +60,10 @@ URL options: `?wave=5` starts at wave 5 (the first boss; `?wave=4` is a bonus st
 | Double shot (cyan) | Two parallel shots, 12 s |
 | Spread shot (orange) | Three-way shot, 10 s |
 | Shield (green) | Absorbs one hit |
-| Invincible (gold star, rare) | 5 s: bombs fizzle and divers that hit you are destroyed |
+| Invincible (gold star, rare) | 10 s: bombs fizzle and divers that hit you are destroyed |
 
-- Weapon pickups stack: each adds its time, up to 40 s. Picking up the other weapon switches to it and keeps the time you had. Stars stack up to 15 s.
-- A **flawless** wave (cleared without being hit, shield hits included) is worth 500 × the wave count, plus 5 s of invincibility when the next wave starts attacking.
+- Weapon pickups stack: each adds its time, up to 40 s. Picking up the other weapon switches to it and keeps the time you had. Stars stack up to 20 s.
+- A **flawless** wave (cleared without being hit, shield hits included) is worth 500 × the wave count, plus 10 s of invincibility that starts when the next wave starts attacking.
 - A **perfect** bonus stage (all 40 hit) is worth 10,000 and an extra life.
 - Every **5th wave is a boss**: destroy its two weapon pods to expose the core, whose armour plates break off as it takes damage. It's worth 5,000 × the boss number, and it drops a star and two more power-ups.
 - Every **4th wave is a bonus stage**, except where it falls on a boss wave (e.g. wave 20).
@@ -68,7 +71,19 @@ URL options: `?wave=5` starts at wave 5 (the first boss; `?wave=4` is a bonus st
 
 ## Music
 
-Synthwave generated live in `src/music.js`: no audio files. It follows the game: pad and bass while a wave flies in, drums once it attacks, an arpeggio while divers are out, a faster tempo each wave, a brighter song for bonus stages, and a dark, half-time song with a tolling bell for bosses. It dips under big explosions and is muffled while paused.
+Tracks live in three folders, and the server lists whatever is in them each time the page loads, so to add a track, drop the file in and reload (no rebuild, no list to edit):
+
+| Folder | Plays |
+|---|---|
+| `music/level/` | during normal waves and bonus stages: all of them, in random order, never the same one twice in a row |
+| `music/boss/` | boss waves: the level music fades out and a boss track fades in, looping until the boss is beaten |
+| `music/menu/` | title screen, game over and the menu (one at random, looping) |
+
+Any format Safari can decode works (`.m4a`, `.mp3`, `.wav`, ...). Pausing fades the game music out and resuming carries on from the same spot. Music ducks under big explosions. A file that won't decode is skipped (and marked "can't play" in the jukebox).
+
+Tracks are decoded into memory (about 23 MB per minute of audio) and only the last four are kept.
+
+If `music/` is empty, the game falls back to the synthwave generated live in `src/music.js`.
 
 ## Performance testing
 

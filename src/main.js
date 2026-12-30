@@ -7,11 +7,12 @@ import { createPanel } from './panel.js';
 import { createPlayfield, createBackdrop, createStarStream } from './scenery.js';
 import { createView } from './view.js';
 import { createGame } from './game.js';
-import { sfx, updateAudio, cycleVolume, volumes } from './audio.js';
+import { sfx, updateAudio, cycleVolume, stepVolume, volumes } from './audio.js';
 import { createMusic } from './music.js';
-import { buildBossModel } from './boss.js';
-import { SHIPS, shipMaterial, buildPlayer, POWER_ICONS } from './ships.js';
-import { TYPES } from './waves.js';
+import { loadTrackList, createTrackPlayer } from './tracks.js';
+import { createMenu } from './menu.js';
+import { createGallery, createShowcase, GUIDE } from './gallery.js';
+import { createHands } from './hands.js';
 
 // --- renderer, scene ------------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -42,39 +43,14 @@ function headLocal() { // the player's head in playfield coordinates (u, h, v)
   playfield.group.worldToLocal(headTmp.copy(view.head.position));
   return new THREE.Vector3(headTmp.x, headTmp.y, -headTmp.z);
 }
-const music = createMusic();
+// music: the tracks in music/ if there are any, otherwise the generated synthwave (music.js)
+const tracks = await loadTrackList();
+const music = tracks.length ? createTrackPlayer(tracks) : createMusic();
 const game = createGame({ field, root: playfield.group, input, headLocal, onBigBoom: () => music.duck() });
 
-// --- ?ships: every model, enlarged, floating in front of you: enemies on top, player and power-ups below ---
-const gallery = new THREE.Group();
-if (opts.gallery) {
-  const mat = shipMaterial();
-  const rows = [
-    Object.keys(SHIPS).map((key) => [TYPES[key].name, SHIPS[key].build()]),
-    [['player', buildPlayer()], ...Object.entries(POWER_ICONS).map(([kind, build]) => [kind, build()])],
-  ];
-  rows.forEach((row, r) => row.forEach(([name, geo], i) => {
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.scale.setScalar(2.2);
-    mesh.position.set((i - (row.length - 1) / 2) * 0.34, -r * 0.42, 0);
-    mesh.userData.spin = i * 0.7 + r;
-    gallery.add(mesh);
-    const label = createPanel(256, 64, 0.24, 0.06);
-    label.ctx.font = 'bold 34px ui-monospace, Menlo, monospace';
-    label.ctx.fillStyle = '#7ff';
-    label.ctx.textAlign = 'center';
-    label.ctx.fillText(name.toUpperCase(), 128, 44);
-    label.refresh();
-    label.mesh.position.set(mesh.position.x, mesh.position.y - 0.2, 0);
-    gallery.add(label.mesh);
-  }));
-  const bossModel = buildBossModel().group;
-  bossModel.scale.setScalar(1.6);
-  bossModel.position.set(0, -0.95, 0);
-  bossModel.userData.spin = 0;
-  gallery.add(bossModel);
-  view.stage.add(gallery);
-}
+// --- ?ships: every model, enlarged, floating in front of you ----------------------------------------
+const gallery = opts.gallery ? createGallery() : null;
+if (gallery) view.stage.add(gallery.group);
 
 // --- desktop camera: stands where your head would be in VR; drag to look around ------------------
 let yaw = 0, pitch = 0, dragging = false;
@@ -89,10 +65,21 @@ function resetView() {
 resetView();
 
 const canvas = renderer.domElement;
-canvas.addEventListener('pointerdown', (e) => { dragging = true; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointerup', () => { dragging = false; });
+const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let dragged = 0;
+function mouseRay(e) {
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  return raycaster.ray;
+}
+canvas.addEventListener('pointerdown', (e) => { dragging = true; dragged = 0; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerup', (e) => {
+  dragging = false;
+  if (dragged < 5 && !renderer.xr.isPresenting) pressAt(mouseRay(e)); // a click, not a drag
+});
 canvas.addEventListener('pointermove', (e) => {
-  if (!dragging) return;
+  if (!dragging) { if (menu.open && !renderer.xr.isPresenting) pointAt(mouseRay(e)); return; }
+  dragged += Math.abs(e.movementX) + Math.abs(e.movementY);
   yaw -= e.movementX * 0.003;
   pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.003, -1.4, 1.4);
   applyLook();
@@ -106,78 +93,148 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-// --- pause menu: in front of you, works in both modes; pauses itself when you leave ---------------
+// --- menu: pauses the game; in front of you in both modes ------------------------------------------
 let paused = false;
 let starMotion = localStorage.getItem('neonSwarmStars') !== 'off';
-const pausePanel = createPanel(1024, 820, 0.8, 0.64);
-pausePanel.mesh.visible = false;
-pausePanel.mesh.renderOrder = 10;
-pausePanel.mesh.material.depthTest = false; // always readable, even if something flies through it
-scene.add(pausePanel.mesh);
-const fwd = new THREE.Vector3();
+let showPerf = true;
+const menu = createMenu();
+scene.add(menu.mesh);
+const showcase = createShowcase();
+scene.add(showcase.group);
+const fwd = new THREE.Vector3(), right = new THREE.Vector3();
+const pct = (v) => `${Math.round(v * 100)}%`;
+const onOff = (v) => (v ? 'on' : 'off');
+
+const mainPage = {
+  title: () => (game.state.mode === 'playing' ? 'PAUSED' : 'NEON SWARM'),
+  items: () => {
+    const L = view.layout;
+    return [
+      { label: game.state.mode === 'playing' ? 'Resume' : 'Back to title', onSelect: () => setPaused(false) },
+      { label: 'Music volume', value: pct(volumes().music), onAdjust: (d) => stepVolume('music', d) },
+      { label: 'Effects volume', value: pct(volumes().sfx), onAdjust: (d) => { stepVolume('sfx', d); sfx.blip(); } },
+      { label: 'Jukebox', value: '>', onSelect: () => menu.push(jukeboxPage) },
+      { label: 'Enemy guide', value: '>', onSelect: () => menu.push(guidePage) },
+      { label: 'Playfield height', value: L.height, onAdjust: (d) => view.adjust(d > 0 ? 'heightUp' : 'heightDown') },
+      { label: 'Playfield distance', value: L.distance, onAdjust: (d) => view.adjust(d > 0 ? 'farther' : 'nearer') },
+      { label: 'Playfield tilt', value: L.tilt, onAdjust: (d) => view.adjust(d > 0 ? 'tiltUp' : 'tiltDown') },
+      { label: 'Recenter view', onSelect: () => view.recenter() },
+      { label: 'Reset layout', onSelect: () => view.adjust('reset') },
+      { label: 'Star motion', value: onOff(starMotion), onAdjust: toggleStars },
+      { label: 'Perf panel', value: onOff(showPerf), onAdjust: () => { showPerf = !showPerf; } },
+      renderer.xr.isPresenting && { label: 'Exit VR', onSelect: () => renderer.xr.getSession()?.end() },
+    ].filter(Boolean);
+  },
+  footer: () => (renderer.xr.isPresenting
+    ? 'A or pinch: select   B: back   left/right: change\nMenu: resume   Y: recenter'
+    : 'Enter or click: select   Backspace: back   arrows: move, change\nEsc: resume   drag to look around, double-click to reset'),
+};
+
+const catName = { level: 'LEVEL', boss: 'BOSS ', menu: 'MENU ' };
+const jukeboxPage = {
+  title: 'JUKEBOX',
+  items: () => (music.tracks.length ? [
+    { label: 'Stop (back to menu music)', onSelect: () => music.stopJukebox() },
+    ...music.tracks.map((t) => ({
+      label: `${catName[t.cat]} ${t.name}`,
+      value: t.bad ? "can't play" : music.jukeboxTrack === t ? 'playing' : '',
+      onSelect: () => music.playTrack(t),
+    })),
+  ] : [{ label: 'No music files found: playing generated music' }]),
+  footer: () => 'Add tracks to music/level, music/boss or music/menu,\nthen reload the page.',
+  onClose: () => music.stopJukebox(),
+};
+
+let guideSel = 0;
+const guidePage = {
+  title: 'ENEMY GUIDE',
+  items: () => GUIDE.map((g) => ({ label: g.name, value: g.value })),
+  onSelect: (i) => { guideSel = i; showcase.show(i); },
+  onOpen: () => { showcase.group.visible = true; },
+  onClose: () => { showcase.group.visible = false; },
+  footer: () => `${GUIDE[guideSel].desc}\n${guideSel < 6 ? 'points: in formation / diving' : ''}`,
+};
+
+function toggleStars() {
+  starMotion = !starMotion;
+  localStorage.setItem('neonSwarmStars', starMotion ? 'on' : 'off');
+}
 
 function setPaused(on) {
   if (paused === on) return;
   paused = on;
-  pausePanel.mesh.visible = on;
   if (on) {
     fwd.set(0, 0, -1).applyQuaternion(view.head.quaternion).setY(0).normalize();
-    pausePanel.mesh.position.copy(view.head.position).addScaledVector(fwd, 0.9).setY(view.head.position.y - 0.12);
-    pausePanel.mesh.lookAt(view.head.position);
-    drawPause();
+    right.set(-fwd.z, 0, fwd.x);
+    menu.mesh.position.copy(view.head.position).addScaledVector(fwd, 0.9).setY(view.head.position.y - 0.12);
+    menu.mesh.lookAt(view.head.position);
+    showcase.group.position.copy(menu.mesh.position).addScaledVector(right, 0.68).addScaledVector(fwd, -0.1);
+    showcase.group.lookAt(view.head.position);
+    menu.show(mainPage);
+  } else {
+    menu.hide();
   }
   sfx.blip();
 }
 
-function drawPause() {
-  const vr = renderer.xr.isPresenting;
-  const rows = [
-    ['A / Enter', 'resume'],
-    vr && ['B', 'exit VR'],
-    ['Y / C', 'recenter view'],
-    ['X / M', `star motion: ${starMotion ? 'on' : 'off'}`],
-    ['LT / N', `music volume: ${Math.round(volumes().music * 100)}%`],
-    ['RT / V', `effects volume: ${Math.round(volumes().sfx * 100)}%`],
-    ['D-pad ↑↓  /  - =', 'playfield height'],
-    ['D-pad ←→  /  , .', 'playfield distance'],
-    ['LB RB  /  [ ]', 'playfield tilt'],
-    ['View / P', 'perf panel'],
-    ['R', 'reset layout'],
-  ].filter(Boolean);
-  const { ctx, canvas: c } = pausePanel;
-  ctx.clearRect(0, 0, c.width, c.height);
-  ctx.fillStyle = 'rgba(4, 8, 32, 0.88)';
-  ctx.beginPath();
-  ctx.roundRect(6, 6, c.width - 12, c.height - 12, 32);
-  ctx.fill();
-  ctx.strokeStyle = '#3cf0ff';
-  ctx.lineWidth = 4;
-  ctx.stroke();
-  ctx.textBaseline = 'top';
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#ff6af0';
-  ctx.font = 'bold 64px ui-monospace, Menlo, monospace';
-  ctx.fillText('PAUSED', c.width / 2, 36);
-  ctx.textAlign = 'left';
-  ctx.font = '34px ui-monospace, Menlo, monospace';
-  rows.forEach(([k, v], i) => {
-    ctx.fillStyle = '#7ff'; ctx.fillText(k, 70, 140 + i * 52);
-    ctx.fillStyle = '#dde'; ctx.fillText(v, 520, 140 + i * 52);
-  });
-  ctx.fillStyle = '#9f9';
-  ctx.font = '28px ui-monospace, Menlo, monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText(view.describe(), c.width / 2, c.height - 60);
-  pausePanel.refresh();
+// a click or pinch along a ray: presses whatever menu row or button it hits; true if it hit one
+function hitMenu(ray) {
+  raycaster.ray.copy(ray);
+  return menu.open ? raycaster.intersectObject(menu.mesh)[0] : null;
 }
+function pressAt(ray) {
+  const hit = hitMenu(ray);
+  if (hit) { menu.point(hit.uv, true); sfx.blip(); return true; }
+  raycaster.ray.copy(ray);
+  if (menuButton.visible && raycaster.intersectObject(menuButton)[0]) { setPaused(true); return true; }
+  return menu.open; // with the menu open, a pinch beside it does nothing (it would fire otherwise)
+}
+function pointAt(ray) {
+  const hit = hitMenu(ray);
+  if (hit) menu.point(hit.uv, false);
+}
+
+// in VR, a button by the near left corner of the playfield opens the menu with a look and a pinch
+const menuButton = (() => {
+  const b = createPanel(256, 96, 0.2, 0.075);
+  const c = b.ctx;
+  c.fillStyle = 'rgba(4, 8, 32, 0.8)';
+  c.beginPath();
+  c.roundRect(4, 4, 248, 88, 24);
+  c.fill();
+  c.strokeStyle = '#3cf0ff';
+  c.lineWidth = 4;
+  c.stroke();
+  c.fillStyle = '#9fdfff';
+  c.font = 'bold 46px ui-monospace, Menlo, monospace';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText('MENU', 128, 50);
+  b.refresh();
+  b.mesh.visible = false;
+  b.mesh.position.set(-field.width / 2 - 0.16, 0.06, -0.12);
+  playfield.group.add(b.mesh);
+  return b.mesh;
+})();
+
+const fieldTmp = new THREE.Vector3();
+const hands = createHands({
+  renderer,
+  toFieldU: (world) => playfield.group.worldToLocal(fieldTmp.copy(world)).x,
+  playerU: () => game.playerU,
+  limit: field.width / 2 - 0.09,
+  onPress: pressAt,
+  onPoint: pointAt,
+});
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 renderer.xr.addEventListener('sessionstart', () => {
   const session = renderer.xr.getSession();
   session.addEventListener('visibilitychange', () => { if (session.visibilityState !== 'visible') setPaused(true); });
   setPaused(false);
+  if (!opts.gallery) menuButton.visible = true;
 });
-renderer.xr.addEventListener('sessionend', () => { setPaused(false); resetView(); dispatchEvent(new Event('resize')); });
+renderer.xr.addEventListener('sessionend', () => { setPaused(false); menuButton.visible = false; resetView(); dispatchEvent(new Event('resize')); });
 
 // --- stereo bench: two eye views at headset-like resolution, to approximate XR load on the Mac ---
 let bench = false;
@@ -217,7 +274,7 @@ const perfPanel = createPanel(640, 400, 0.6, 0.375);
 perfPanel.mesh.position.set(-1.3, 1.4, -1.4);
 perfPanel.mesh.lookAt(0, 1.4, 0);
 view.stage.add(perfPanel.mesh);
-let showPerf = true, lastPerfDraw = 0;
+let lastPerfDraw = 0;
 
 function perfLines() {
   const st = perf.stats();
@@ -262,38 +319,37 @@ function drawPerf(now) {
 
 // --- controls outside the game itself -------------------------------------------------------------
 const LAYOUT_ACTIONS = ['tiltUp', 'tiltDown', 'heightUp', 'heightDown', 'farther', 'nearer', 'reset'];
-const PAD_LAYOUT = { dpadUp: 'heightUp', dpadDown: 'heightDown', dpadRight: 'farther', dpadLeft: 'nearer' };
+const MENU_ACTIONS = ['up', 'down', 'left', 'right', 'start', 'back'];
 
 function handleActions() {
   const a = input.actions;
   if (a.has('pause')) setPaused(!paused);
-  else if (paused && a.has('start')) setPaused(false);
+  else if (menu.open) {
+    if (a.has('back') && !menu.back()) setPaused(false);
+    else if (MENU_ACTIONS.some((x) => a.has(x))) { menu.handle(a); sfx.blip(); }
+    for (const x of MENU_ACTIONS) a.delete(x); // so 'start' on Resume doesn't also start a game
+  }
   if (a.has('perf')) showPerf = !showPerf;
   if (a.has('bench') && !renderer.xr.isPresenting) setBench(!bench);
   if (a.has('recenter')) view.recenter();
-  if (a.has('stars')) { starMotion = !starMotion; localStorage.setItem('neonSwarmStars', starMotion ? 'on' : 'off'); }
-  if (paused && a.has('exitVR')) renderer.xr.getSession()?.end();
-
-  // volumes: N / V on the keyboard any time; LT any time; RT only while paused (it fires in play)
+  if (a.has('stars')) toggleStars();
   if (a.has('musicVol')) cycleVolume('music');
-  if (a.has('sfxVol') || (paused && a.has('triggerR'))) { cycleVolume('sfx'); sfx.blip(); }
-  let changed = a.has('stars') || a.has('recenter') || a.has('musicVol') || a.has('sfxVol') || a.has('triggerR');
-  for (const act of LAYOUT_ACTIONS) if (a.has(act)) { view.adjust(act); changed = true; }
-  // the d-pad also moves the ship, so it only adjusts the layout while paused
-  if (paused) for (const [btn, act] of Object.entries(PAD_LAYOUT)) if (a.has(btn)) { view.adjust(act); changed = true; }
-  if (paused && changed) drawPause();
+  if (a.has('sfxVol')) { cycleVolume('sfx'); sfx.blip(); }
+  for (const act of LAYOUT_ACTIONS) if (a.has(act)) view.adjust(act);
 }
 
 // --- main loop -----------------------------------------------------------------------------------
 let last = performance.now();
-let starSpeed = 0;
+let starSpeed = 0, lastMenuDraw = 0;
 renderer.setAnimationLoop((time, frame) => {
   const now = performance.now();
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   perf.begin(now);
 
+  hands.update(frame, input);
   input.update();
+  hands.flush(input);
   handleActions();
   view.update(frame, game.joltOffset);
   if (!paused) game.update(dt);
@@ -301,10 +357,13 @@ renderer.setAnimationLoop((time, frame) => {
   starSpeed += ((paused || !starMotion ? 0 : game.starSpeed) - starSpeed) * Math.min(1, dt * 1.5); // ease, no jumps
   stars.userData.update(dt, starSpeed);
   perfPanel.mesh.position.y = view.eyeY - 0.1;
-  if (opts.gallery) {
-    gallery.position.set(0, view.eyeY + 0.05, -1.1);
-    for (const m of gallery.children) if (m.userData.spin !== undefined) m.rotation.set(0.35, time / 1500 + m.userData.spin, 0);
+  if (gallery) {
+    gallery.group.position.set(0, view.eyeY + 0.05, -1.1);
+    gallery.update(time);
   }
+  if (showcase.group.visible) showcase.update(time);
+  if (menu.open && now - lastMenuDraw > 400) { menu.redraw(); lastMenuDraw = now; } // values that change by themselves
+  if (menuButton.visible) menuButton.lookAt(view.head.position);
   updateAudio(view.head);
 
   if (bench && !renderer.xr.isPresenting) renderBench();

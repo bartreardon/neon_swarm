@@ -18,13 +18,16 @@ const KEY_ACTIONS = {
   recenter: ['KeyC'], stars: ['KeyM'], reset: ['KeyR'], musicVol: ['KeyN'], sfxVol: ['KeyV'],
   tiltUp: ['BracketRight'], tiltDown: ['BracketLeft'], heightUp: ['Equal'], heightDown: ['Minus'],
   farther: ['Period'], nearer: ['Comma'],
+  up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], left: ['ArrowLeft'], right: ['ArrowRight'], back: ['Backspace'],
 };
 // Standard gamepad buttons: 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 7 RT, 8 View, 9 Menu, 12-15 d-pad up/down/left/right.
-// D-pad presses are reported separately (dpadUp...) because the d-pad also moves the ship.
+// up/down/left/right (menu navigation) also come from the left stick, as edges.
 const PAD_ACTIONS = {
-  start: [0], pause: [9], exitVR: [1], stars: [2], recenter: [3], perf: [8], tiltDown: [4], tiltUp: [5],
-  dpadUp: [12], dpadDown: [13], dpadLeft: [14], dpadRight: [15], musicVol: [6], triggerR: [7],
+  start: [0], pause: [9], back: [1], stars: [2], recenter: [3], perf: [8], tiltDown: [4], tiltUp: [5],
+  up: [12], down: [13], left: [14], right: [15],
 };
+const STICK = { left: [0, -1], right: [0, 1], up: [1, -1], down: [1, 1] }; // action: [axis, direction]
+let stickHeld = {};
 
 let prevButtons = [];
 let pad = null;
@@ -34,6 +37,9 @@ export const input = {
   fire: false,
   actions: new Set(),
   padId: 'none',
+  // set each frame by the VR hand tracking: u = where the pinching hand wants the ship (or null), pinch = firing
+  hand: { u: null, pinch: false },
+  targetU: null,
 
   update() {
     this.actions.clear();
@@ -50,10 +56,19 @@ export const input = {
       fire ||= btn(0) || btn(7);
     }
     this.moveX = Math.max(-1, Math.min(1, mx));
-    this.fire = fire;
+    this.fire = fire || this.hand.pinch;
+    // a pinching hand steers, unless the controller or keyboard is being used
+    this.targetU = mx === 0 && this.hand.pinch ? this.hand.u : null;
 
     for (const [a, codes] of Object.entries(KEY_ACTIONS)) if (codes.some((c) => tapped.has(c))) this.actions.add(a);
-    if (pad) for (const [a, ids] of Object.entries(PAD_ACTIONS)) if (ids.some(edge)) this.actions.add(a);
+    if (pad) {
+      for (const [a, ids] of Object.entries(PAD_ACTIONS)) if (ids.some(edge)) this.actions.add(a);
+      for (const [a, [axis, dir]] of Object.entries(STICK)) { // stick flicks, with hysteresis
+        const v = (pad.axes[axis] ?? 0) * dir;
+        if (v > 0.6 && !stickHeld[a]) { stickHeld[a] = true; this.actions.add(a); }
+        if (v < 0.3) stickHeld[a] = false;
+      }
+    }
 
     prevButtons = pad ? pad.buttons.map((b) => b.pressed) : [];
     this.padId = pad ? pad.id : 'none';

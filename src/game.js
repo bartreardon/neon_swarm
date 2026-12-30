@@ -17,12 +17,12 @@ const POWERS = {
   double: { color: 0x40e0ff, label: 'DOUBLE SHOT', time: 12 },
   spread: { color: 0xff8c2e, label: 'SPREAD SHOT', time: 10 },
   shield: { color: 0x60ff90, label: 'SHIELD', time: 0 },
-  star: { color: 0xffd23a, label: 'INVINCIBLE', time: 5 },
+  star: { color: 0xffd23a, label: 'INVINCIBLE', time: 10 },
 };
 const DROPS = ['double', 'double', 'double', 'spread', 'spread', 'spread', 'shield', 'shield', 'star']; // star is rarest
-const MAX_WEAPON_TIME = 40, MAX_STAR_TIME = 15;
+const MAX_WEAPON_TIME = 40, MAX_STAR_TIME = 20;
 const FIRST_LIFE_AT = 20000, LIFE_EVERY = 50000, MAX_LIVES = 6;
-const FLAWLESS_STAR = 5; // seconds of invincibility when the next wave's attacks begin
+const FLAWLESS_STAR = 10; // seconds of invincibility, starting with the next wave's first attack
 const SHOT_PATTERNS = { none: [[0, 0]], double: [[-0.045, 0], [0.045, 0]], spread: [[-0.05, -0.55], [0, 0], [0.05, 0.55]] };
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -329,8 +329,12 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     if (input.actions.has('stress')) S.stress = (S.stress + 1) % 5;
 
     // player
+    player.steer = 0;
     if (player.alive && playing) {
-      player.u = clamp(player.u + input.moveX * 1.5 * dt, -HW + 0.09, HW - 0.09);
+      const move = input.targetU == null ? input.moveX * 1.5 * dt // controller / keyboard
+        : clamp(input.targetU - player.u, -2.5 * dt, 2.5 * dt); // hand: follow the pinch, a little faster
+      player.u = clamp(player.u + move, -HW + 0.09, HW - 0.09);
+      player.steer = move / dt / 1.5;
       S.cooldown -= dt;
       const pattern = SHOT_PATTERNS[S.power ?? 'none'];
       if (input.fire && S.cooldown <= 0 && shots.length + pattern.length <= 5 * pattern.length) {
@@ -342,7 +346,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     }
     if (S.power && (S.powerTime -= dt) <= 0) S.power = null;
     S.star = Math.max(0, S.star - dt);
-    player.bank = lerp(player.bank, playing ? -input.moveX * 0.5 : 0, Math.min(1, dt * 10));
+    player.bank = lerp(player.bank, playing && player.alive ? -clamp(player.steer ?? 0, -1, 1) * 0.5 : 0, Math.min(1, dt * 10));
     S.invuln -= dt;
     if (!player.alive && playing && (S.respawn -= dt) <= 0) {
       Object.assign(player, { u: 0, alive: true });
@@ -353,7 +357,8 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     const launched = !enemies.some((e) => e.alive && e.state === 'wait') && (!boss || boss.fighting);
     boss?.update(dt, playing && player.alive);
     if (playing && player.alive && !S.bonus && launched) {
-      if (S.starOnAttack > 0) { // reward for a flawless wave: starts as the attacks start, so it isn't wasted
+      // reward for a flawless wave: held until the next wave's attacks begin, so it isn't wasted waiting
+      if (S.starOnAttack > 0 && (enemies.length || boss)) {
         S.star = Math.max(S.star, S.starOnAttack);
         S.starOnAttack = 0;
         banner('INVINCIBLE', 1.5);
@@ -500,7 +505,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     ship.visible = player.alive && (S.invuln <= 0 || Math.floor(t * 12) % 2 === 0);
     ship.position.set(player.u, player.h, -player.v);
     ship.rotation.z = player.bank;
-    const thrust = 1 + Math.abs(input.moveX) * 0.35;
+    const thrust = 1 + Math.min(1, Math.abs(player.steer ?? 0)) * 0.35;
     for (const f of flames) f.scale.set(f.userData.size, f.userData.size, f.userData.size * thrust * (0.7 + Math.random() * 0.6));
     shieldBall.visible = S.shield;
     shieldBall.rotation.y = t * 2;
@@ -629,6 +634,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     get starSpeed() { return Math.min(50, 4 + Math.max(0, S.wave - 1) * 3.5) + S.warp * 12; },
     get stress() { return S.stress; },
     // what the music should be doing
+    get playerU() { return player.u; },
     get music() {
       const scene = S.mode === 'title' ? 'title' : S.mode === 'gameover' ? 'gameover'
         : boss && !boss.done ? 'boss' : S.bonus && enemies.length ? 'bonus'

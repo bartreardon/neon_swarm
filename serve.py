@@ -6,10 +6,18 @@
 Serves http on :8000 and, if .certs/cert.pem + key.pem exist, https on :8443 (WebXR needs https).
 Listens on the LAN. Paths with a dot-segment (.certs, .git, ...) are never served; the only exception
 is /rootCA.pem, the public mkcert CA certificate, which the headset installs to trust the https cert.
+
+/music/tracks.json lists the audio files in music/level, music/boss and music/menu at the moment it's
+requested, so tracks dropped into those folders are picked up on the next page load. Byte-range requests
+are supported, which Safari's audio player uses.
 """
 import functools
 import http.server
+import json
+import mimetypes
 import os
+import re
+import urllib.parse
 import ssl
 import subprocess
 import threading
@@ -17,25 +25,44 @@ import threading
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CERTS = os.path.join(ROOT, ".certs")
 HTTP_PORT, HTTPS_PORT = 8000, 8443
+MUSIC = os.path.join(ROOT, "music")
+AUDIO_EXT = (".m4a", ".mp3", ".aac", ".wav", ".ogg", ".opus", ".flac", ".webm")
+mimetypes.add_type("audio/mp4", ".m4a")
+mimetypes.add_type("audio/ogg", ".opus")
 LOCAL_NAME = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True).stdout.strip() + ".local"
 
 
+def track_manifest():
+    out = {}
+    for cat in ("level", "boss", "menu"):
+        folder = os.path.join(MUSIC, cat)
+        names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+        out[cat] = [f"music/{cat}/{urllib.parse.quote(n)}" for n in names if n.lower().endswith(AUDIO_EXT) and not n.startswith(".")]
+    return json.dumps(out).encode()
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
+    range_left = None  # bytes still to send for a 206 response
+
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Accept-Ranges", "bytes")
         super().end_headers()
+
+    def send_bytes(self, body, content_type):
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path == "/rootCA.pem":
             with open(os.path.join(CERTS, "rootCA.pem"), "rb") as f:
-                body = f.read()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/x-x509-ca-cert")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+                return self.send_bytes(f.read(), "application/x-x509-ca-cert")
+        if path == "/music/tracks.json":
+            return self.send_bytes(track_manifest(), "application/json")
         super().do_GET()
 
     def send_head(self):  # used by both GET and HEAD
@@ -44,7 +71,40 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if rel.startswith("..") or any(part.startswith(".") for part in rel.split(os.sep) if part != "."):
             self.send_error(404)
             return None
-        return super().send_head()
+        path = self.translate_path(self.path)
+        match = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", "").strip())
+        if not match or not os.path.isfile(path):
+            return super().send_head()
+        size = os.path.getsize(path)
+        first, last = match.groups()
+        if first:
+            start, end = int(first), min(int(last) if last else size - 1, size - 1)
+        else:  # "bytes=-N": the last N bytes
+            start, end = max(0, size - int(last or 0)), size - 1
+        if start > end:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.end_headers()
+            return None
+        f = open(path, "rb")
+        f.seek(start)
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        self.range_left = end - start + 1
+        return f
+
+    def copyfile(self, source, outputfile):
+        if self.range_left is None:
+            return super().copyfile(source, outputfile)
+        while self.range_left > 0:
+            chunk = source.read(min(65536, self.range_left))
+            if not chunk:
+                break
+            outputfile.write(chunk)
+            self.range_left -= len(chunk)
 
 
 def server(port):

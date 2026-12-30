@@ -80,6 +80,15 @@ export function createView({ renderer, scene, camera, playfield, field }) {
       save();
     },
 
+    // the menu's values: height is how far below the eyes in VR, height off the floor on desktop
+    get layout() {
+      const pr = prof[mode()];
+      return {
+        height: mode() === 'vr' ? `${pr.below.toFixed(2)} m below eyes` : `${pr.height.toFixed(2)} m`,
+        distance: `${pr.distance.toFixed(1)} m`,
+        tilt: `${pr.tilt}°`,
+      };
+    },
     describe() {
       const pr = prof[mode()];
       const h = mode() === 'vr' ? `${pr.below.toFixed(2)} m below eyes` : `${pr.height.toFixed(2)} m high`;

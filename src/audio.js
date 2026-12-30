@@ -143,6 +143,16 @@ export function updateAudio(head) {
 export const audioOut = () => (ctx ? { ctx, bus: musicBus, noise: noiseBuf } : null);
 
 export const volumes = () => ({ ...vol });
+// nudge 'music' or 'sfx' volume up (dir 1) or down (dir -1) in 10% steps
+export function stepVolume(which, dir) {
+  setVolume(which, Math.round(Math.max(0, Math.min(1, vol[which] + dir * 0.1)) * 10) / 10);
+}
+function setVolume(which, v) {
+  vol[which] = v;
+  localStorage.setItem(which === 'music' ? 'neonSwarmMusic' : 'neonSwarmSfx', v);
+  const bus = which === 'music' ? musicBus : sfxBus;
+  if (bus) bus.gain.setTargetAtTime(v, ctx.currentTime, 0.05);
+}
 // step 'music' or 'sfx' to the next volume level; returns the new level
 export function cycleVolume(which) {
   const i = VOLUME_STEPS.findIndex((v) => Math.abs(v - vol[which]) < 0.01);

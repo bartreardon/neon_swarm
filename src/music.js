@@ -177,6 +177,8 @@ export function createMusic() {
   }
 
   return {
+    // same shape as the track player (tracks.js), which replaces this when music files exist
+    tracks: [], nowPlaying: null, jukeboxTrack: null, playTrack() {}, stopJukebox() {},
     // state: { scene, bpm, diving, paused }; call every frame
     update({ scene: next, bpm, diving, paused }) {
       if (!G) { const out = audioOut(); if (!out) return; build(out); }
