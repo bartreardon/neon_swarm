@@ -29,6 +29,7 @@ The CA's private key lives in `~/Library/Application Support/mkcert`. Anything h
 |---|---|---|
 | Move | ←/→ or A/D | left stick / d-pad |
 | Fire | Space | A or RT |
+| Homing missile (from wave 10) | X | X |
 | Start / resume | Enter / Space | A |
 | Menu (pauses) | Esc | Menu |
 | Menu: move / change / select / back | arrows, Enter, Backspace (or click) | d-pad or stick, A, B |
@@ -36,7 +37,7 @@ The CA's private key lives in `~/Library/Application Support/mkcert`. Anything h
 | Recenter (VR), reset view (desktop) | C | Y |
 | Fullscreen (desktop) | F | |
 | Mute music | M | (menu) |
-| Star motion on/off | (menu) | X |
+| Star motion on/off | (menu) | (menu) |
 | Playfield tilt | `[` `]` | LB / RB |
 | Playfield height | `-` `=` | (menu) |
 | Playfield distance | `,` `.` | (menu) |
@@ -48,7 +49,7 @@ The CA's private key lives in `~/Library/Application Support/mkcert`. Anything h
 
 The menu has the volumes, a **jukebox** that plays any track on its own, an **enemy guide** that shows every enemy and power-up up close with its points, the playfield layout, and (in VR) Exit VR.
 
-**Hands only (VR):** no controller needed. Pinch anywhere to fire, and keep pinching while you move your hand left and right to steer, like dragging on a trackpad. Pinch on the title screen to start. To open the menu, look at the MENU button by the near left corner of the playfield and pinch; in the menu, look at a row and pinch. A controller or keyboard is still the better way to play.
+**Hands only (VR):** no controller needed. Pinch anywhere to fire, and keep pinching while you move your hand left and right to steer, like dragging on a trackpad. While steering, pinch with your other hand to fire a homing missile. Pinch on the title screen to start. To open the menu, look at the MENU button by the near left corner of the playfield and pinch; in the menu, look at a row and pinch. A controller or keyboard is still the better way to play.
 
 Drag with the mouse to look around; double-click resets the view. The game pauses itself when the tab is hidden or the headset's system overlay opens.
 
@@ -65,6 +66,7 @@ URL options: `?wave=5` starts at wave 5 (the first boss; `?wave=4` is a bonus st
 | Shield (green) | Absorbs one hit |
 | Invincible (gold star, rare) | 10 s: bombs fizzle and divers that hit you are destroyed |
 | Rapid fire (violet chevrons) | 12 s: twice the fire rate, on top of any weapon. Only drops after a 25 kill streak |
+| Homing missile (from wave 10) | Hold up to 3 (kept when you lose a life) and fire with X: it homes on the nearest enemy, or the boss's open weak point, and its blast damages everything nearby (3 damage at the centre, 1 at the edge) |
 | Laser (pink rod) | 8 s: hold fire for a piercing beam from each barrel (one, two or three), hitting everything in it. Only drops after a 50 kill streak |
 
 - **Kill streak**: kills since you last lost a life (a shield hit doesn't count), shown on the scoreboard from 10. The kill that reaches 25 drops rapid fire, the one that reaches 50 drops a laser, and from then on they're among the random drops until you die. Dying ends both.
@@ -72,7 +74,12 @@ URL options: `?wave=5` starts at wave 5 (the first boss; `?wave=4` is a bonus st
 - Weapon pickups stack: each adds its time, up to 40 s. Picking up the other weapon switches to it and keeps the time you had. Stars stack up to 20 s.
 - A **flawless** wave (cleared without being hit, shield hits included) is worth 500 × the wave count, plus 10 s of invincibility that starts when the next wave starts attacking.
 - A **perfect** bonus stage (all 40 hit) is worth 10,000 and an extra life.
-- Every **5th wave is a boss**: a blue shield around its core turns away every shot (and laser) until both weapon pods, marked with spinning red targets, are destroyed. Then the core's armour plates break off as it takes damage. It's worth 5,000 × the boss number, and it drops a star and two more power-ups.
+- Every **5th wave is a boss**: a blue shield around its core turns away every shot (and laser) until both weapon pods, marked with spinning red targets, are destroyed. Then the core's armour plates break off as it takes damage. Each boss adds to the last:
+  - bosses 1–2: the dreadnought
+  - 3–4: one pod is shielded too, until the other pod is destroyed
+  - 5–6: the pods break away now and then, fly a loop down the field shooting at you, and re-attach
+  - 7 and every boss after: the carrier, a larger ship with all of the above; destroy it and the dreadnought it carries breaks out of the wreck, and has to be beaten as well
+  - `?wave=15`, `?wave=25` and `?wave=35` start at the first of each. It's worth 5,000 × the boss number, and it drops a star and two more power-ups.
 - Every **4th wave is a bonus stage**, except where it falls on a boss wave (e.g. wave 20).
 - Extra lives also come at 20,000 points and then every 50,000. You can hold up to 6.
 

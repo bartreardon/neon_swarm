@@ -60,7 +60,7 @@ export function createMenu() {
     c.fillStyle = '#7a9';
     c.font = '24px ui-monospace, Menlo, monospace';
     const footer = page().footer?.() ?? '';
-    footer.split('\n').forEach((line, i) => c.fillText(line, W / 2, H - 66 + i * 30));
+    footer.split('\n').forEach((line, i) => c.fillText(line, W / 2, H - 66 + i * 30, W - 60)); // squeezed to fit if long
     panel.refresh();
   }
 

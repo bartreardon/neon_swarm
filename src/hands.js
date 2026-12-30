@@ -34,6 +34,8 @@ export function createHands({ renderer, toFieldU, playerU, limit, onPress, onPoi
     session.addEventListener('selectstart', (e) => {
       const r = rayFrom(e.frame, e.inputSource);
       if (r && onPress(r)) { held.set(e.inputSource, { ui: true }); return; }
+      // a pinch while the other hand is already steering fires a homing missile
+      if ([...held.values()].some((h) => !h.ui && !h.missile)) { held.set(e.inputSource, { ui: true, missile: true }); pending.push('missile'); return; }
       held.set(e.inputSource, { ui: false, handU0: handU(e.frame, e.inputSource), shipU0: playerU() });
       pending.push('start', 'yes'); // starts a game from the title screen, or answers yes to play again
     });
@@ -49,6 +51,7 @@ export function createHands({ renderer, toFieldU, playerU, limit, onPress, onPoi
       input.hand.pinch = false;
       input.hand.u = null;
       for (const [source, h] of held) {
+        if (h.missile) continue;
         if (h.ui) { // a held pinch that started on the menu: keep highlighting what it points at
           const r = rayFrom(frame, source);
           if (r) onPoint?.(r);

@@ -19,11 +19,14 @@ const ENTRIES = [
   ['star', 'Invincible', '10 s', 'Bombs fizzle and divers that hit you are destroyed.'],
   ['rapid', 'Rapid fire', '12 s', `Twice the fire rate, any weapon. Drops after a 25 kill streak.`],
   ['laser', 'Laser', '8 s', `Piercing beams from every barrel. Drops after a 50 kill streak.`],
-  ['boss', 'Boss', '5000 x n', 'Every 5th wave. The core is shielded until both pods are destroyed.'],
+  ['missile', 'Homing missile', 'hold 3', 'From wave 10. Fire with X (or pinch with your other hand). Splash damage.'],
+  ['boss', 'Dreadnought', 'boss 1-6', 'Core shielded until both pods die. Boss 3+: a shielded pod. 5+: pods detach.'],
+  ['carrier', 'Carrier', 'boss 7+', 'Pods shield and detach. When it dies, the dreadnought inside breaks out.'],
 ];
 
 function build(key) {
   if (key === 'boss') return buildBossModel().group;
+  if (key === 'carrier') return buildBossModel('carrier').group;
   const geo = SHIPS[key] ? SHIPS[key].build() : key === 'player' ? buildPlayer() : POWER_ICONS[key]();
   return new THREE.Mesh(geo, material());
 }
@@ -54,8 +57,9 @@ export function createGallery() {
     group.add(tag);
   };
   const bossAt = ENTRIES.findIndex(([key]) => key === 'boss');
-  [ENTRIES.slice(0, 6), ENTRIES.slice(6, bossAt)].forEach((row, r) => row.forEach((e, i) => place(e, (i - (row.length - 1) / 2) * 0.3, -r * 0.42, 2.2)));
-  place(ENTRIES[bossAt], 0, -0.95, 1.6);
+  [ENTRIES.slice(0, 6), ENTRIES.slice(6, bossAt)].forEach((row, r) => row.forEach((e, i) => place(e, (i - (row.length - 1) / 2) * 0.28, -r * 0.42, 2.2)));
+  place(ENTRIES[bossAt], -0.6, -0.95, 1.4);
+  place(ENTRIES[bossAt + 1], 0.55, -0.95, 1.1);
   return {
     group,
     update(time) { models.forEach((m, i) => m.rotation.set(0.35, time / 1500 + i * 0.7, 0)); },
@@ -76,7 +80,7 @@ export function createShowcase() {
       const { key } = GUIDE[i];
       if (!models[key]) {
         const obj = build(key);
-        obj.scale.setScalar(key === 'boss' ? 0.45 : 2.4);
+        obj.scale.setScalar(key === 'boss' ? 0.45 : key === 'carrier' ? 0.3 : 2.4);
         group.add(obj);
         models[key] = obj;
       }

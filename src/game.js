@@ -4,7 +4,7 @@ import { createFx } from './fx.js';
 import { sfx } from './audio.js';
 import { opts } from './config.js';
 import { createBoss } from './boss.js';
-import { SHIPS, shipMaterial, buildPlayer, PLAYER_MUZZLES, PLAYER_ENGINES, POWER_ICONS } from './ships.js';
+import { SHIPS, shipMaterial, buildPlayer, buildMissile, PLAYER_MUZZLES, PLAYER_ENGINES, POWER_ICONS } from './ships.js';
 import {
   TYPES, LAYOUTS, COLS, waveKind, difficulty, slotPos,
   ENTRY_KINDS, entryPath, divePath, returnPath, BONUS_KINDS, bonusPath,
@@ -22,7 +22,11 @@ const POWERS = {
   // once you've killed enough enemies without losing a life
   rapid: { color: 0xa070ff, label: 'RAPID FIRE', time: 12 },
   laser: { color: 0xff3ca0, label: 'LASER', time: 8 },
+  // from wave 10: homing missiles you keep (up to 3, even through a lost life) and fire when you choose
+  missile: { color: 0xff6a30, label: 'HOMING MISSILE', time: 0 },
 };
+const MISSILES_FROM_WAVE = 10, MAX_MISSILES = 3;
+const SPLASH = 0.32; // missile blast radius: 3 damage at the centre, 2 further out, 1 at the edge
 const STATUS = { double: 'DOUBLE', spread: 'SPREAD', rapid: 'RAPID', laser: 'LASER' };
 const RAPID_AT = 25, LASER_AT = 50; // kill streaks (without losing a life) that unlock them
 const MAX_MOD_TIME = 30;
@@ -92,6 +96,8 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   const bombMesh = instanced(new THREE.OctahedronGeometry(0.024), additive(0xff4a3a), 64);
   // power-ups: an icon inside a spinning ring, with a pulsing marker flat on the playfield beneath it
   const iconMat = shipMaterial(0.8);
+  const missileMesh = instanced(buildMissile(), iconMat, 6);
+  let missiles = [];
   const powerIcons = Object.fromEntries(Object.entries(POWER_ICONS).map(([kind, build]) => [kind, instanced(build(), iconMat, 8)]));
   const ringMesh = instanced(new THREE.TorusGeometry(0.055, 0.005, 4, 28), additive(0xffffff), 8);
   const markMesh = instanced(new THREE.RingGeometry(0.045, 0.06, 32).rotateX(-Math.PI / 2), additive(0xffffff), 8);
@@ -107,7 +113,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     time: 0, cooldown: 0, respawn: 0, invuln: 0, diveTimer: 2, fireTimer: 3, nextWave: 0, waveDone: false,
     banner: 0, bannerText: '', lock: 0, muzzle: 0, star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT, jolt: 0, warp: 0, sway: 0,
     bonus: false, bonusHits: 0, bonusTotal: 0,
-    power: null, powerTime: 0, shield: false, rapid: 0, laser: 0, streak: 0, beamTick: 0, beamSfx: 0,
+    power: null, powerTime: 0, shield: false, rapid: 0, laser: 0, streak: 0, beamTick: 0, beamSfx: 0, missiles: 0,
     stress: 0, emitAcc: 0, boardKey: '',
   };
   let D = difficulty(1);
@@ -268,9 +274,9 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     const skipped = opts.startWave - 1; // waves skipped with ?wave=; difficulty counts only the normal ones
     const normals = Array.from({ length: skipped }, (_, i) => waveKind(i + 1)).filter((k) => k === 'normal').length;
     Object.assign(S, { mode: 'playing', score: 0, lives: 3, wave: skipped, normalCount: normals, invuln: 2, power: null, shield: false,
-      rapid: 0, laser: 0, streak: 0, star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT });
+      rapid: 0, laser: 0, streak: 0, missiles: 0, star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT });
     Object.assign(player, { u: 0, alive: true });
-    shots = []; bombs = []; powers = [];
+    shots = []; bombs = []; powers = []; missiles = [];
     startWave();
   }
 
@@ -293,8 +299,78 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       powers.push({ kind: unlocked, u: e.u, v: e.v, h: 0.06 });
       banner(`${S.streak} KILL STREAK  ${POWERS[unlocked].label}`, 2);
     } else if (!S.bonus && (big || Math.random() < 0.07)) {
-      const pool = [...DROPS, ...(S.streak >= RAPID_AT ? ['rapid', 'rapid'] : []), ...(S.streak >= LASER_AT ? ['laser'] : [])];
+      const pool = [...DROPS, ...(S.streak >= RAPID_AT ? ['rapid', 'rapid'] : []), ...(S.streak >= LASER_AT ? ['laser'] : []),
+        ...(S.wave >= MISSILES_FROM_WAVE && S.missiles < MAX_MISSILES ? ['missile', 'missile'] : [])];
       powers.push({ kind: pick(pool), u: e.u, v: e.v, h: 0.06 });
+    }
+  }
+
+  // --- homing missiles -----------------------------------------------------------------------------
+  // Aimed at the boss's open weak point if there's a boss, otherwise the nearest enemy that isn't already
+  // targeted; it flies straight for a moment, then turns towards its target (picking another if that one
+  // dies). It bursts on contact, damaging everything within SPLASH.
+  function pickTarget(m) {
+    if (boss && !boss.done && boss.target()) return 'boss';
+    const taken = new Set(missiles.map((o) => o.target));
+    let best = null, bestD = Infinity;
+    for (const e of enemies) {
+      if (!e.alive || !hittable(e)) continue;
+      const d = Math.hypot(e.u - m.u, e.v - m.v) + (taken.has(e) ? 1 : 0);
+      if (d < bestD) { best = e; bestD = d; }
+    }
+    return best;
+  }
+  const targetPos = (m) => (m.target === 'boss' ? boss?.target() : m.target?.alive && hittable(m.target) ? m.target : null);
+
+  function launchMissile() {
+    S.missiles--;
+    const m = { u: player.u, v: player.v + 0.06, h: 0.07, vu: 0, vv: 1.2, age: 0, target: null };
+    m.target = pickTarget(m);
+    missiles.push(m);
+    sfx.missile(worldOf(player));
+    input.rumble(0.3, 0.2, 120);
+  }
+
+  function updateMissiles(dt) {
+    for (const m of missiles) {
+      m.age += dt;
+      let tp = targetPos(m);
+      if (!tp) { m.target = pickTarget(m); tp = targetPos(m); }
+      const speed = Math.min(3.2, 1.2 + m.age * 3);
+      let a = Math.atan2(m.vv, m.vu);
+      if (tp && m.age > 0.15) { // turn towards the target, faster the longer it's been flying
+        let d = Math.atan2(tp.v - m.v, tp.u - m.u) - a;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        a += THREE.MathUtils.clamp(d, -(5 + m.age * 4) * dt, (5 + m.age * 4) * dt);
+      }
+      m.vu = Math.cos(a) * speed;
+      m.vv = Math.sin(a) * speed;
+      m.u += m.vu * dt;
+      m.v += m.vv * dt;
+      const struck = (tp && near(m, tp, 0.07)) || boss?.touches(m)
+        || enemies.some((e) => e.alive && hittable(e) && near(m, e, 0.07));
+      if (struck) detonate(m);
+      else if (m.age > 5 || m.v > L + 0.4 || m.v < -0.4 || Math.abs(m.u) > HW + 0.4) { // missed: burst harmlessly
+        fx.explode(m.u, m.v, m.h, 0xffa040, 25, 0.6);
+        m.dead = true;
+      }
+    }
+    missiles = missiles.filter((m) => !m.dead);
+  }
+
+  function detonate(m) {
+    m.dead = true;
+    fx.explode(m.u, m.v, m.h + 0.02, 0xffa040, 110, 1.7);
+    fx.explode(m.u, m.v, m.h + 0.02, 0xffffff, 40, 1.1);
+    sfx.explode(worldOf(m), true);
+    S.jolt = Math.max(S.jolt, 0.35);
+    if (boss?.touches(m)) boss.hit(m, 6);
+    for (const e of enemies) {
+      if (!e.alive || !hittable(e)) continue;
+      const d = Math.hypot(e.u - m.u, e.v - m.v);
+      if (d > SPLASH) continue;
+      e.hp -= d < 0.12 ? 3 : d < 0.22 ? 2 : 1;
+      if (e.hp > 0) e.flash = 0.12; else kill(e);
     }
   }
 
@@ -381,6 +457,11 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     } else beams = [];
     S.rapid = Math.max(0, S.rapid - dt);
     S.laser = Math.max(0, S.laser - dt);
+    if (player.alive && playing && input.actions.has('missile')) {
+      if (S.missiles > 0) launchMissile();
+      else sfx.deflect(); // a dry click: none left
+    }
+    updateMissiles(dt);
     if (S.power && (S.powerTime -= dt) <= 0) S.power = null;
     S.star = Math.max(0, S.star - dt);
     player.bank = lerp(player.bank, playing && player.alive ? -clamp(player.steer ?? 0, -1, 1) * 0.5 : 0, Math.min(1, dt * 10));
@@ -468,6 +549,10 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
         if (p.kind === 'shield') S.shield = true;
         else if (p.kind === 'star') S.star = Math.min(MAX_STAR_TIME, S.star + POWERS.star.time);
         else if (p.kind === 'rapid' || p.kind === 'laser') S[p.kind] = Math.min(MAX_MOD_TIME, S[p.kind] + POWERS[p.kind].time);
+        else if (p.kind === 'missile') {
+          if (S.missiles >= MAX_MISSILES) { S.score += 1000; banner('MISSILES FULL  +1000', 1.5); }
+          S.missiles = Math.min(MAX_MISSILES, S.missiles + 1);
+        }
         else { S.powerTime = Math.min(MAX_WEAPON_TIME, (S.power ? S.powerTime : 0) + POWERS[p.kind].time); S.power = p.kind; }
         banner(POWERS[p.kind].label, 1.5);
         fx.explode(p.u, p.v, 0.07, POWERS[p.kind].color, 40, 0.8);
@@ -623,6 +708,13 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       if (b.end && Math.random() < 0.5) fx.spark(eu, ev, 0.08, 0xffd8f0);
     });
     beamCore.count = beamGlow.count = beams.length;
+    missiles.forEach((m, i) => {
+      put(missileMesh, i, m.u, m.h, m.v, 0, Math.atan2(-m.vu, m.vv), 0, 1.3);
+      const n = Math.hypot(m.vu, m.vv) || 1, tu = m.u - (m.vu / n) * 0.05, tv = m.v - (m.vv / n) * 0.05;
+      fx.glowSmall(tu, m.h, tv, 0xffa040, 1.2); // exhaust
+      if (Math.random() < 0.7) fx.spark(tu, tv, m.h, Math.random() < 0.5 ? 0x8a8a96 : 0xffa040); // smoke trail
+    });
+    missileMesh.count = missiles.length;
     bombs.forEach((b, i) => { put(bombMesh, i, b.u, b.h, b.v, t * 5, t * 3); fx.glowSmall(b.u, b.h, b.v, 0xff4a3a, 0.9); });
     bombMesh.count = bombs.length;
     for (const m of Object.values(powerIcons)) m.count = 0;
@@ -639,7 +731,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     });
     ringMesh.count = markMesh.count = powers.length;
     const tinted = [...Object.values(visuals), ringMesh, markMesh];
-    for (const m of [...tinted, ...Object.values(powerIcons), shotMesh, bombMesh, beamCore, beamGlow]) m.instanceMatrix.needsUpdate = true;
+    for (const m of [...tinted, ...Object.values(powerIcons), shotMesh, bombMesh, beamCore, beamGlow, missileMesh]) m.instanceMatrix.needsUpdate = true;
     for (const m of tinted) m.instanceColor.needsUpdate = true;
     fx.sync(t);
   }
@@ -663,6 +755,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       S.power && [`${STATUS[S.power]} ${Math.ceil(S.powerTime)}`, S.power === 'spread' ? '#ff8c2e' : '#40e0ff'],
       S.rapid > 0 && [`RAPID ${Math.ceil(S.rapid)}`, '#a070ff'],
       S.laser > 0 && [`LASER ${Math.ceil(S.laser)}`, '#ff3ca0'],
+      S.missiles > 0 && [`MISSILES ${S.missiles}`, '#ff8a50'],
       // the kill streak, and how far to the next unlock
       S.streak >= 10 && [S.streak < LASER_AT ? `STREAK ${S.streak}/${S.streak < RAPID_AT ? RAPID_AT : LASER_AT}` : `STREAK ${S.streak}`, '#9fdfff'],
     ].filter(Boolean);
@@ -714,7 +807,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     S.mode = 'title';
     S.lock = 0.5;
     S.wave = 0;
-    shots = []; bombs = []; powers = []; beams = [];
+    shots = []; bombs = []; powers = []; beams = []; missiles = [];
     startWave();
     S.wave = 0;
     S.normalCount = 0;

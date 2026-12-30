@@ -203,12 +203,19 @@ function laserHum(pos) {
   tone('square', 1900, 1700, 0.1, 0.025, out);
 }
 
-const boom = (out, big) => { // an explosion: crack, crunchy body, and a thump you feel
-  crack(big ? 1 : 0.7, out);
-  const body = crunch(out, big ? 4 : 3);
-  noise(big ? 0.8 : 0.38, big ? 0.9 : 0.6, 'lowpass', big ? 4000 : 5000, 120, body);
-  tone('sine', big ? 120 : 160, big ? 30 : 45, big ? 0.7 : 0.28, big ? 0.9 : 0.6, body);
-  if (big) noise(0.5, 0.4, 'bandpass', 1200, 200, out, 0.01, 0.09); // a second, rumbling burst
+// An explosion, all noise (a pitched sweep is what makes a synth drum): a broadband crack, a burst whose
+// filter closes as it dies away, a low rumble that outlasts it, and a scatter of crackling debris. Each
+// one varies a little, so a string of them doesn't sound like the same sample.
+const rnd = (a, b) => a + Math.random() * (b - a);
+const boom = (out, big) => {
+  const k = rnd(0.85, 1.15);
+  crack(big ? 1 : 0.85, out);
+  const body = crunch(out, big ? 3 : 2.2);
+  noise((big ? 0.9 : 0.42) * k, big ? 1 : 0.75, 'lowpass', (big ? 5000 : 7000) * k, big ? 90 : 160, body, 0.003); // the blast
+  noise((big ? 1.8 : 0.7) * k, big ? 0.9 : 0.5, 'lowpass', big ? 320 : 450, 50, body, big ? 0.03 : 0.015); // rumble
+  for (let i = 0, n = big ? 16 : 7; i < n; i++) { // debris crackle
+    noise(rnd(0.01, 0.03), rnd(0.08, 0.3) * (big ? 1 : 0.8), 'bandpass', rnd(1500, 6000), rnd(700, 2500), out, 0.001, rnd(0.03, big ? 1.1 : 0.4));
+  }
 };
 
 export const sfx = {
@@ -223,10 +230,18 @@ export const sfx = {
     if (!playFile(big ? 'explodeBig' : 'explode', out)) boom(out, big);
     duckMusic(big ? 0.45 : 0.8, big ? 0.7 : 0.25);
   }),
+  // a hit that doesn't destroy: a short, gritty metal impact with an inharmonic ring (no pitch sweep)
   clank: effect('clank', (out) => {
-    crack(0.35, out);
-    tone('triangle', 640, 420, 0.1, 0.45, out);
-    tone('square', 1280, 1000, 0.05, 0.12, out);
+    crack(0.5, out);
+    noise(0.07, 0.4, 'bandpass', 2600, 1400, out, 0.001);
+    tone('sine', 1230, 1210, 0.09, 0.09, out);
+    tone('sine', 1715, 1700, 0.07, 0.06, out);
+  }),
+  // a missile leaving: an igniting hiss that rises as it goes
+  missile: effect('missile', (out) => {
+    crack(0.4, out);
+    noise(0.55, 0.55, 'bandpass', 600, 3500, out, 0.03);
+    noise(0.4, 0.4, 'lowpass', 800, 200, out, 0.01);
   }),
   deflect: effect('deflect', (out) => {
     tone('triangle', 2200, 1500, 0.07, 0.25, out);
