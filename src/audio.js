@@ -306,6 +306,13 @@ function setVolume(which, v) {
   const bus = which === 'music' ? musicBus : sfxBus;
   if (bus) bus.gain.setTargetAtTime(v, ctx.currentTime, 0.05);
 }
+// mute or unmute ('music' or 'sfx'), going back to the volume it had
+const unmuted = {};
+export function toggleMute(which) {
+  if (vol[which] > 0) { unmuted[which] = vol[which]; setVolume(which, 0); }
+  else setVolume(which, unmuted[which] ?? 1);
+  return vol[which] > 0;
+}
 // step 'music' or 'sfx' to the next volume level; returns the new level
 export function cycleVolume(which) {
   const i = VOLUME_STEPS.findIndex((v) => Math.abs(v - vol[which]) < 0.01);

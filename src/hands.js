@@ -35,7 +35,7 @@ export function createHands({ renderer, toFieldU, playerU, limit, onPress, onPoi
       const r = rayFrom(e.frame, e.inputSource);
       if (r && onPress(r)) { held.set(e.inputSource, { ui: true }); return; }
       held.set(e.inputSource, { ui: false, handU0: handU(e.frame, e.inputSource), shipU0: playerU() });
-      pending.push('start'); // starts a game from the title or game over screen; ignored in play
+      pending.push('start', 'yes'); // starts a game from the title screen, or answers yes to play again
     });
     const release = (e) => held.delete(e.inputSource);
     session.addEventListener('selectend', release);

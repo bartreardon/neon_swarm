@@ -32,13 +32,16 @@ The CA's private key lives in `~/Library/Application Support/mkcert`. Anything h
 | Start / resume | Enter / Space | A |
 | Menu (pauses) | Esc | Menu |
 | Menu: move / change / select / back | arrows, Enter, Backspace (or click) | d-pad or stick, A, B |
-| Recenter (VR) | C | Y |
-| Star motion on/off | M | X |
+| Play again? (after game over) | Y or Enter / N | Y / B |
+| Recenter (VR), reset view (desktop) | C | Y |
+| Fullscreen (desktop) | F | |
+| Mute music | M | (menu) |
+| Star motion on/off | (menu) | X |
 | Playfield tilt | `[` `]` | LB / RB |
 | Playfield height | `-` `=` | (menu) |
 | Playfield distance | `,` `.` | (menu) |
 | Reset playfield | R | (menu) |
-| Music / effects volume | N / V | (menu) |
+| Music / effects volume | (menu) / V | (menu) |
 | Perf readout | P | View |
 | Stereo bench | B | |
 | Stress level 0–4 | T | |

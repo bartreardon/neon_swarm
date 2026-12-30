@@ -331,7 +331,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       S.respawn = 1.6;
     } else {
       S.mode = 'gameover';
-      S.lock = 1;
+      S.lock = 1.5; // "GAME OVER" on its own for a moment, then the prompt
       if (S.score > S.hi) { S.hi = S.score; localStorage.setItem('neonSwarmHi', S.hi); }
     }
   }
@@ -346,7 +346,10 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     S.sway = Math.sin(S.time * 0.6) * 0.12;
     const playing = S.mode === 'playing';
 
-    if (input.actions.has('start') && !playing && S.lock <= 0) newGame();
+    if (S.mode === 'gameover') { // PLAY AGAIN? Y / N
+      if (S.lock <= 0 && input.actions.has('yes')) newGame();
+      else if (S.lock <= 0 && input.actions.has('no')) toTitle();
+    } else if (input.actions.has('start') && !playing && S.lock <= 0) newGame();
     if (input.actions.has('stress')) S.stress = (S.stress + 1) % 5;
 
     // player
@@ -651,9 +654,10 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
 
   function drawBoard() {
     const msg = S.mode === 'title' ? 'PRESS FIRE TO START'
-      : S.mode === 'gameover' ? 'GAME OVER - PRESS FIRE'
+      : S.mode === 'gameover' ? (S.lock > 0 ? 'GAME OVER' : 'GAME OVER   PLAY AGAIN?  Y / N')
         : S.banner > 0 ? S.bannerText : '';
-    const status = S.mode !== 'playing' ? [['MENU / ESC: OPTIONS', '#9f9']] : [
+    const status = S.mode === 'gameover' && S.lock <= 0 ? [['CONTROLLER: Y YES  B NO', '#9f9']]
+      : S.mode !== 'playing' ? [['MENU / ESC: OPTIONS', '#9f9']] : [
       S.star > 0 && [`INVINCIBLE ${Math.ceil(S.star)}`, '#ffd23a'],
       S.shield && ['SHIELD', '#60ff90'],
       S.power && [`${STATUS[S.power]} ${Math.ceil(S.powerTime)}`, S.power === 'spread' ? '#ff8c2e' : '#40e0ff'],
@@ -706,9 +710,16 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   }
 
   // the title screen shows wave 1 flying in
-  startWave();
-  S.wave = 0;
-  S.normalCount = 0;
+  function toTitle() {
+    S.mode = 'title';
+    S.lock = 0.5;
+    S.wave = 0;
+    shots = []; bombs = []; powers = []; beams = [];
+    startWave();
+    S.wave = 0;
+    S.normalCount = 0;
+  }
+  toTitle();
 
   return {
     update(dt) { frameDt = Math.max(dt, 1e-3); fx.step(dt); update(dt); placeBoard(); },
@@ -718,6 +729,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     get stress() { return S.stress; },
     // what the music should be doing
     get playerU() { return player.u; },
+    get prompting() { return S.mode === 'gameover'; }, // the play-again prompt is up (or about to be)
     get music() {
       const scene = S.mode === 'title' ? 'title' : S.mode === 'gameover' ? 'gameover'
         : boss && !boss.done ? 'boss' : S.bonus && enemies.length ? 'bonus'

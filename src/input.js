@@ -15,7 +15,9 @@ if (globalThis.addEventListener) {
 
 const KEY_ACTIONS = {
   start: ['Enter', 'Space'], pause: ['Escape'], perf: ['KeyP'], bench: ['KeyB'], stress: ['KeyT'],
-  recenter: ['KeyC'], stars: ['KeyM'], reset: ['KeyR'], musicVol: ['KeyN'], sfxVol: ['KeyV'],
+  recenter: ['KeyC'], muteMusic: ['KeyM'], reset: ['KeyR'], sfxVol: ['KeyV'],
+  // the play-again prompt: Space isn't an answer, so holding fire through a game over doesn't restart
+  yes: ['KeyY', 'Enter'], no: ['KeyN'],
   tiltUp: ['BracketRight'], tiltDown: ['BracketLeft'], heightUp: ['Equal'], heightDown: ['Minus'],
   farther: ['Period'], nearer: ['Comma'],
   up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], left: ['ArrowLeft'], right: ['ArrowRight'], back: ['Backspace'],
@@ -24,6 +26,7 @@ const KEY_ACTIONS = {
 // up/down/left/right (menu navigation) also come from the left stick, as edges.
 const PAD_ACTIONS = {
   start: [0], pause: [9], back: [1], stars: [2], recenter: [3], perf: [8], tiltDown: [4], tiltUp: [5],
+  yes: [3], no: [1], // Y and B on the play-again prompt (A fires, so it isn't an answer)
   up: [12], down: [13], left: [14], right: [15],
 };
 const STICK = { left: [0, -1], right: [0, 1], up: [1, -1], down: [1, 1] }; // action: [axis, direction]

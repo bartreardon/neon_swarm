@@ -7,7 +7,7 @@ import { createPanel } from './panel.js';
 import { createPlayfield, createBackdrop, createStarStream } from './scenery.js';
 import { createView } from './view.js';
 import { createGame } from './game.js';
-import { sfx, updateAudio, cycleVolume, stepVolume, volumes } from './audio.js';
+import { sfx, updateAudio, cycleVolume, stepVolume, volumes, toggleMute } from './audio.js';
 import { createMusic } from './music.js';
 import { loadTrackList, createTrackPlayer } from './tracks.js';
 import { createMenu } from './menu.js';
@@ -86,6 +86,18 @@ canvas.addEventListener('pointermove', (e) => {
 });
 canvas.addEventListener('dblclick', resetView);
 
+// F: fullscreen on desktop. Browsers only allow it straight from a key press, so it's handled here
+// rather than with the other actions (which are processed later, in the frame loop).
+addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyF' || e.repeat || renderer.xr.isPresenting) return;
+  const el = document.documentElement;
+  if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen ?? document.webkitExitFullscreen)?.call(document);
+  else (el.requestFullscreen ?? el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {});
+});
+
+// recenter: in VR, the playfield moves to where you're facing; on desktop, the view goes back to default
+const recenter = () => (renderer.xr.isPresenting ? view.recenter() : resetView());
+
 addEventListener('resize', () => {
   if (bench || renderer.xr.isPresenting) return;
   camera.aspect = innerWidth / innerHeight;
@@ -118,7 +130,7 @@ const mainPage = {
       { label: 'Playfield height', value: L.height, onAdjust: (d) => view.adjust(d > 0 ? 'heightUp' : 'heightDown') },
       { label: 'Playfield distance', value: L.distance, onAdjust: (d) => view.adjust(d > 0 ? 'farther' : 'nearer') },
       { label: 'Playfield tilt', value: L.tilt, onAdjust: (d) => view.adjust(d > 0 ? 'tiltUp' : 'tiltDown') },
-      { label: 'Recenter view', onSelect: () => view.recenter() },
+      { label: renderer.xr.isPresenting ? 'Recenter view' : 'Reset view', onSelect: recenter },
       { label: 'Reset layout', onSelect: () => view.adjust('reset') },
       { label: 'Star motion', value: onOff(starMotion), onAdjust: toggleStars },
       { label: 'Perf panel', value: onOff(showPerf), onAdjust: () => { showPerf = !showPerf; } },
@@ -331,9 +343,9 @@ function handleActions() {
   }
   if (a.has('perf')) showPerf = !showPerf;
   if (a.has('bench') && !renderer.xr.isPresenting) setBench(!bench);
-  if (a.has('recenter')) view.recenter();
+  if (a.has('recenter') && !(game.prompting && a.has('yes'))) recenter(); // pad Y answers the play-again prompt instead
   if (a.has('stars')) toggleStars();
-  if (a.has('musicVol')) cycleVolume('music');
+  if (a.has('muteMusic')) { toggleMute('music'); sfx.blip(); }
   if (a.has('sfxVol')) { cycleVolume('sfx'); sfx.blip(); }
   for (const act of LAYOUT_ACTIONS) if (a.has(act)) view.adjust(act);
 }
