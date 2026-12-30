@@ -3,7 +3,10 @@
 // created on the first click or key press (entering VR counts).
 import * as THREE from 'three';
 
-let ctx = null, master = null, noiseBuf = null;
+let ctx = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null;
+// volume steps cycled from the pause menu, saved between visits
+export const VOLUME_STEPS = [1, 0.66, 0.33, 0];
+const vol = { music: +(localStorage.getItem('neonSwarmMusic') ?? 1), sfx: +(localStorage.getItem('neonSwarmSfx') ?? 1) };
 const followers = new Set();
 
 export function unlockAudio() {
@@ -12,6 +15,12 @@ export function unlockAudio() {
     master = ctx.createGain();
     master.gain.value = 0.5;
     master.connect(ctx.destination);
+    sfxBus = ctx.createGain();
+    sfxBus.gain.value = vol.sfx;
+    sfxBus.connect(master);
+    musicBus = ctx.createGain();
+    musicBus.gain.value = vol.music;
+    musicBus.connect(master);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -28,14 +37,14 @@ function setPos(node, v, prefix = 'position') {
 }
 
 function output(pos) {
-  if (!pos) return master;
+  if (!pos) return sfxBus;
   const p = ctx.createPanner();
   p.panningModel = 'HRTF';
   p.distanceModel = 'inverse';
   p.refDistance = 1;
   p.rolloffFactor = 0.8;
   setPos(p, pos);
-  p.connect(master);
+  p.connect(sfxBus);
   return p;
 }
 
@@ -76,13 +85,13 @@ function noise(dur, vol, type, f0, f1, dest, attack = 0.005) {
 // get() returns the current world position (or null once the object is gone)
 function follow(get, dur) {
   const pos = get();
-  if (!pos) return master;
+  if (!pos) return sfxBus;
   const out = output(pos);
   followers.add({ out, get, end: ctx.currentTime + dur });
   return out;
 }
 
-const arpeggio = (notes, step, type, vol) => notes.forEach((f, i) => tone(type, f, f * 1.01, step * 1.6, vol, master, i * step));
+const arpeggio = (notes, step, type, vol) => notes.forEach((f, i) => tone(type, f, f * 1.01, step * 1.6, vol, sfxBus, i * step));
 
 const live = (fn) => (...args) => { if (ctx && ctx.state === 'running') fn(...args); };
 
@@ -101,7 +110,7 @@ export const sfx = {
   pickup: live(() => arpeggio([660, 880, 1100, 1320], 0.06, 'square', 0.08)),
   wave: live(() => arpeggio([330, 440, 554, 660, 880], 0.09, 'triangle', 0.2)),
   bonus: live(() => arpeggio([523, 659, 784, 1046, 784, 1046, 1318], 0.1, 'square', 0.09)),
-  blip: live(() => tone('square', 660, 660, 0.06, 0.06, master)),
+  blip: live(() => tone('square', 660, 660, 0.06, 0.06, sfxBus)),
   extraLife: live(() => arpeggio([523, 659, 784, 1046, 1318, 1568, 2093], 0.07, 'square', 0.1)),
 };
 
@@ -128,4 +137,18 @@ export function updateAudio(head) {
     if (pos) setPos(f.out, pos);
     else followers.delete(f);
   }
+}
+
+// for the music engine: null until the first user gesture has unlocked audio
+export const audioOut = () => (ctx ? { ctx, bus: musicBus, noise: noiseBuf } : null);
+
+export const volumes = () => ({ ...vol });
+// step 'music' or 'sfx' to the next volume level; returns the new level
+export function cycleVolume(which) {
+  const i = VOLUME_STEPS.findIndex((v) => Math.abs(v - vol[which]) < 0.01);
+  vol[which] = VOLUME_STEPS[(i + 1) % VOLUME_STEPS.length];
+  localStorage.setItem(which === 'music' ? 'neonSwarmMusic' : 'neonSwarmSfx', vol[which]);
+  const bus = which === 'music' ? musicBus : sfxBus;
+  if (bus) bus.gain.setTargetAtTime(vol[which], ctx.currentTime, 0.05);
+  return vol[which];
 }

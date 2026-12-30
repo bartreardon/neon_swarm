@@ -7,7 +7,9 @@ import { createPanel } from './panel.js';
 import { createPlayfield, createBackdrop, createStarStream } from './scenery.js';
 import { createView } from './view.js';
 import { createGame } from './game.js';
-import { sfx, updateAudio } from './audio.js';
+import { sfx, updateAudio, cycleVolume, volumes } from './audio.js';
+import { createMusic } from './music.js';
+import { buildBossModel } from './boss.js';
 import { SHIPS, shipMaterial, buildPlayer, POWER_ICONS } from './ships.js';
 import { TYPES } from './waves.js';
 
@@ -40,7 +42,8 @@ function headLocal() { // the player's head in playfield coordinates (u, h, v)
   playfield.group.worldToLocal(headTmp.copy(view.head.position));
   return new THREE.Vector3(headTmp.x, headTmp.y, -headTmp.z);
 }
-const game = createGame({ field, root: playfield.group, input, headLocal });
+const music = createMusic();
+const game = createGame({ field, root: playfield.group, input, headLocal, onBigBoom: () => music.duck() });
 
 // --- ?ships: every model, enlarged, floating in front of you: enemies on top, player and power-ups below ---
 const gallery = new THREE.Group();
@@ -65,6 +68,11 @@ if (opts.gallery) {
     label.mesh.position.set(mesh.position.x, mesh.position.y - 0.2, 0);
     gallery.add(label.mesh);
   }));
+  const bossModel = buildBossModel().group;
+  bossModel.scale.setScalar(1.6);
+  bossModel.position.set(0, -0.95, 0);
+  bossModel.userData.spin = 0;
+  gallery.add(bossModel);
   view.stage.add(gallery);
 }
 
@@ -101,7 +109,7 @@ addEventListener('resize', () => {
 // --- pause menu: in front of you, works in both modes; pauses itself when you leave ---------------
 let paused = false;
 let starMotion = localStorage.getItem('neonSwarmStars') !== 'off';
-const pausePanel = createPanel(1024, 720, 0.8, 0.5625);
+const pausePanel = createPanel(1024, 820, 0.8, 0.64);
 pausePanel.mesh.visible = false;
 pausePanel.mesh.renderOrder = 10;
 pausePanel.mesh.material.depthTest = false; // always readable, even if something flies through it
@@ -128,6 +136,8 @@ function drawPause() {
     vr && ['B', 'exit VR'],
     ['Y / C', 'recenter view'],
     ['X / M', `star motion: ${starMotion ? 'on' : 'off'}`],
+    ['LT / N', `music volume: ${Math.round(volumes().music * 100)}%`],
+    ['RT / V', `effects volume: ${Math.round(volumes().sfx * 100)}%`],
     ['D-pad ↑↓  /  - =', 'playfield height'],
     ['D-pad ←→  /  , .', 'playfield distance'],
     ['LB RB  /  [ ]', 'playfield tilt'],
@@ -264,7 +274,10 @@ function handleActions() {
   if (a.has('stars')) { starMotion = !starMotion; localStorage.setItem('neonSwarmStars', starMotion ? 'on' : 'off'); }
   if (paused && a.has('exitVR')) renderer.xr.getSession()?.end();
 
-  let changed = a.has('stars') || a.has('recenter');
+  // volumes: N / V on the keyboard any time; LT any time; RT only while paused (it fires in play)
+  if (a.has('musicVol')) cycleVolume('music');
+  if (a.has('sfxVol') || (paused && a.has('triggerR'))) { cycleVolume('sfx'); sfx.blip(); }
+  let changed = a.has('stars') || a.has('recenter') || a.has('musicVol') || a.has('sfxVol') || a.has('triggerR');
   for (const act of LAYOUT_ACTIONS) if (a.has(act)) { view.adjust(act); changed = true; }
   // the d-pad also moves the ship, so it only adjusts the layout while paused
   if (paused) for (const [btn, act] of Object.entries(PAD_LAYOUT)) if (a.has(btn)) { view.adjust(act); changed = true; }
@@ -284,6 +297,7 @@ renderer.setAnimationLoop((time, frame) => {
   handleActions();
   view.update(frame, game.joltOffset);
   if (!paused) game.update(dt);
+  music.update({ ...game.music, paused });
   starSpeed += ((paused || !starMotion ? 0 : game.starSpeed) - starSpeed) * Math.min(1, dt * 1.5); // ease, no jumps
   stars.userData.update(dt, starSpeed);
   perfPanel.mesh.position.y = view.eyeY - 0.1;

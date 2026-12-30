@@ -38,6 +38,8 @@ The CA's private key lives in `~/Library/Application Support/mkcert`. Anything h
 | Playfield height | `-` `=` | d-pad ↑/↓ (in the pause menu) |
 | Playfield distance | `,` `.` | d-pad ←/→ (in the pause menu) |
 | Reset playfield | R | |
+| Music volume | N | LT |
+| Effects volume | V | RT (in the pause menu) |
 | Perf readout | P | View |
 | Stereo bench | B | |
 | Stress level 0–4 | T | |
@@ -46,7 +48,7 @@ Drag with the mouse to look around; double-click resets the view. The game pause
 
 Desktop and VR save their playfield layouts separately. The VR layout is relative to your eye height, measured when you enter VR or recenter, so it works seated or standing.
 
-URL options: `?wave=4` starts at wave 4 (every 4th wave is a bonus stage), `?god=1` makes you invincible, `?ships` shows the enemy designs up close, plus `width`, `length`, `eyeh` (desktop eye height), `eye` (bench pixels per eye) and `fbscale` (XR framebuffer scale).
+URL options: `?wave=5` starts at wave 5 (the first boss; `?wave=4` is a bonus stage), `?god=1` makes you invincible, `?ships` shows the enemy designs up close, plus `width`, `length`, `eyeh` (desktop eye height), `eye` (bench pixels per eye) and `fbscale` (XR framebuffer scale).
 
 ## Power-ups and scoring
 
@@ -60,7 +62,13 @@ URL options: `?wave=4` starts at wave 4 (every 4th wave is a bonus stage), `?god
 - Weapon pickups stack: each adds its time, up to 40 s. Picking up the other weapon switches to it and keeps the time you had. Stars stack up to 15 s.
 - A **flawless** wave (cleared without being hit, shield hits included) is worth 500 × the wave count, plus 5 s of invincibility when the next wave starts attacking.
 - A **perfect** bonus stage (all 40 hit) is worth 10,000 and an extra life.
+- Every **5th wave is a boss**: destroy its two weapon pods to expose the core, whose armour plates break off as it takes damage. It's worth 5,000 × the boss number, and it drops a star and two more power-ups.
+- Every **4th wave is a bonus stage**, except where it falls on a boss wave (e.g. wave 20).
 - Extra lives also come at 20,000 points and then every 50,000. You can hold up to 6.
+
+## Music
+
+Synthwave generated live in `src/music.js`: no audio files. It follows the game: pad and bass while a wave flies in, drums once it attacks, an arpeggio while divers are out, a faster tempo each wave, a brighter song for bonus stages, and a dark, half-time song with a tolling bell for bosses. It dips under big explosions and is muffled while paused.
 
 ## Performance testing
 

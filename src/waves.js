@@ -23,7 +23,8 @@ export const LAYOUTS = [
 ];
 
 export const COLS = 8, SX = 0.19, SV = 0.24;
-export const isBonusWave = (wave) => wave % 4 === 0;
+// every 5th wave is a boss, every 4th a bonus stage (the boss wins where they coincide, e.g. wave 20)
+export const waveKind = (wave) => (wave % 5 === 0 ? 'boss' : wave % 4 === 0 ? 'bonus' : 'normal');
 
 // how hard a wave is, by count of normal waves so far
 export function difficulty(n) {

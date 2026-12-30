@@ -15,7 +15,7 @@ if (globalThis.addEventListener) {
 
 const KEY_ACTIONS = {
   start: ['Enter', 'Space'], pause: ['Escape'], perf: ['KeyP'], bench: ['KeyB'], stress: ['KeyT'],
-  recenter: ['KeyC'], stars: ['KeyM'], reset: ['KeyR'],
+  recenter: ['KeyC'], stars: ['KeyM'], reset: ['KeyR'], musicVol: ['KeyN'], sfxVol: ['KeyV'],
   tiltUp: ['BracketRight'], tiltDown: ['BracketLeft'], heightUp: ['Equal'], heightDown: ['Minus'],
   farther: ['Period'], nearer: ['Comma'],
 };
@@ -23,7 +23,7 @@ const KEY_ACTIONS = {
 // D-pad presses are reported separately (dpadUp...) because the d-pad also moves the ship.
 const PAD_ACTIONS = {
   start: [0], pause: [9], exitVR: [1], stars: [2], recenter: [3], perf: [8], tiltDown: [4], tiltUp: [5],
-  dpadUp: [12], dpadDown: [13], dpadLeft: [14], dpadRight: [15],
+  dpadUp: [12], dpadDown: [13], dpadLeft: [14], dpadRight: [15], musicVol: [6], triggerR: [7],
 };
 
 let prevButtons = [];

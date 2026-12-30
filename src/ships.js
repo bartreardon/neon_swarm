@@ -17,10 +17,10 @@ export function shipMaterial(glow = 0.55) {
   return m;
 }
 
-const RAD = Math.PI / 180;
-const NOSE = [Math.PI / 2, 0, 0]; // turns a cone/cylinder/capsule (built along +y) to point along +z
+export const RAD = Math.PI / 180;
+export const NOSE = [Math.PI / 2, 0, 0]; // turns a cone/cylinder/capsule (built along +y) to point along +z
 
-function part(geo, color, { p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1] } = {}) {
+export function part(geo, color, { p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1] } = {}) {
   const g = geo.index ? geo.toNonIndexed() : geo;
   g.applyMatrix4(new THREE.Matrix4().compose(
     new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)), new THREE.Vector3(...s),
@@ -33,9 +33,9 @@ function part(geo, color, { p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1] } = {}) 
 }
 
 // the same part on both sides: build(side) gets +1 then -1
-const pair = (build) => [build(1), build(-1)];
+export const pair = (build) => [build(1), build(-1)];
 
-function merge(parts) {
+export function merge(parts) {
   const out = new THREE.BufferGeometry();
   for (const name of ['position', 'normal', 'color']) {
     const total = parts.reduce((n, g) => n + g.attributes[name].array.length, 0);

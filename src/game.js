@@ -3,9 +3,10 @@ import { createPanel } from './panel.js';
 import { createFx } from './fx.js';
 import { sfx } from './audio.js';
 import { opts } from './config.js';
+import { createBoss } from './boss.js';
 import { SHIPS, shipMaterial, buildPlayer, PLAYER_MUZZLES, PLAYER_ENGINES, POWER_ICONS } from './ships.js';
 import {
-  TYPES, LAYOUTS, COLS, isBonusWave, difficulty, slotPos,
+  TYPES, LAYOUTS, COLS, waveKind, difficulty, slotPos,
   ENTRY_KINDS, entryPath, divePath, returnPath, BONUS_KINDS, bonusPath,
 } from './waves.js';
 
@@ -31,7 +32,7 @@ const clamp = THREE.MathUtils.clamp;
 const near = (a, b, r) => (a.u - b.u) ** 2 + (a.v - b.v) ** 2 < r * r;
 const WHITE = new THREE.Color(1, 1, 1), DAMAGED = new THREE.Color(1, 0.35, 0.3);
 
-export function createGame({ field, root, input, headLocal }) {
+export function createGame({ field, root, input, headLocal, onBigBoom = () => {} }) {
   const L = field.length, HW = field.width / 2;
   const dummy = new THREE.Object3D();
   const tmp = new THREE.Vector3();
@@ -100,6 +101,7 @@ export function createGame({ field, root, input, headLocal }) {
   let D = difficulty(1);
   const player = { u: 0, v: 0.45, h: 0.05, alive: true, bank: 0 };
   let enemies = [], shots = [], bombs = [], powers = [];
+  let boss = null;
 
   const ctx = () => ({ L, HW, head: headLocal(), playerU: player.u });
   const worldOf = (o) => root.localToWorld(new THREE.Vector3(o.u, o.h ?? 0, -o.v));
@@ -175,8 +177,10 @@ export function createGame({ field, root, input, headLocal }) {
     S.waveDone = false;
     S.warp = 1;
     enemies = [];
+    if (boss) { boss.dispose(); boss = null; }
     sfx.wave();
-    if (isBonusWave(S.wave)) startBonus(); else startNormal();
+    const kind = waveKind(S.wave);
+    if (kind === 'boss') startBoss(); else if (kind === 'bonus') startBonus(); else startNormal();
   }
 
   function startNormal() {
@@ -207,6 +211,29 @@ export function createGame({ field, root, input, headLocal }) {
     });
   }
 
+  function startBoss() {
+    S.bonus = false;
+    S.hitThisWave = false;
+    S.diveTimer = Infinity; // no formation to dive from
+    boss = createBoss({
+      root, fx, sfx, L, num: S.wave / 5, bombSpeed: D.bombSpeed, headLocal, player, worldOf,
+      fireBomb(u, v, h, vu, vv) { if (player.alive && S.mode === 'playing') bombs.push({ u, v, h, vu, vv }); },
+      spawnMinion(u, v, h, dir) { startDive(makeEnemy('D', { u, v, h }), 'mini', dir); },
+      dropPower(kind, u, v) { powers.push({ kind, u, v, h: 0.06 }); },
+      addScore(n) { S.score += n; },
+      banner,
+      jolt(n) { S.jolt = Math.max(S.jolt, n); },
+      bigBoom: onBigBoom,
+      onDefeated(u, v) {
+        const points = 5000 * (S.wave / 5);
+        S.score += points;
+        banner(`BOSS DESTROYED +${points}`, 3);
+        for (const [i, kind] of ['star', pick(DROPS), pick(DROPS)].entries()) powers.push({ kind, u: u + (i - 1) * 0.2, v, h: 0.06 });
+        sfx.bonus();
+      },
+    });
+  }
+
   function startBonus() {
     S.bonus = true;
     S.bonusHits = 0;
@@ -226,8 +253,9 @@ export function createGame({ field, root, input, headLocal }) {
   }
 
   function newGame() {
-    const skipped = opts.startWave - 1; // waves skipped with ?wave=, minus the bonus stages among them
-    Object.assign(S, { mode: 'playing', score: 0, lives: 3, wave: skipped, normalCount: skipped - Math.floor(skipped / 4), invuln: 2, power: null, shield: false,
+    const skipped = opts.startWave - 1; // waves skipped with ?wave=; difficulty counts only the normal ones
+    const normals = Array.from({ length: skipped }, (_, i) => waveKind(i + 1)).filter((k) => k === 'normal').length;
+    Object.assign(S, { mode: 'playing', score: 0, lives: 3, wave: skipped, normalCount: normals, invuln: 2, power: null, shield: false,
       star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT });
     Object.assign(player, { u: 0, alive: true });
     shots = []; bombs = []; powers = [];
@@ -241,6 +269,7 @@ export function createGame({ field, root, input, headLocal }) {
     if (S.bonus) { S.bonusHits++; S.score += 100; }
     else S.score += e.t.score * (diving(e) ? 2 : 1);
     fx.explode(e.u, e.v, e.h, e.t.color, big ? 90 : 40, big ? 1.6 : 1);
+    if (big) onBigBoom();
     sfx.explode(worldOf(e), big);
     if (e.key === 'S') {
       for (const dir of [-1, 1]) startDive(makeEnemy('m', { u: e.u, v: e.v, h: e.h }), 'mini', dir);
@@ -270,6 +299,7 @@ export function createGame({ field, root, input, headLocal }) {
     }
     fx.explode(player.u, player.v, 0.04, 0x9ff6ff, 90, 1.2);
     sfx.death(worldOf(player));
+    onBigBoom();
     input.rumble(1, 1, 500);
     S.jolt = 1;
     player.alive = false;
@@ -320,7 +350,8 @@ export function createGame({ field, root, input, headLocal }) {
     }
 
     // attacks (normal waves, once everyone has flown in)
-    const launched = !enemies.some((e) => e.alive && e.state === 'wait');
+    const launched = !enemies.some((e) => e.alive && e.state === 'wait') && (!boss || boss.fighting);
+    boss?.update(dt, playing && player.alive);
     if (playing && player.alive && !S.bonus && launched) {
       if (S.starOnAttack > 0) { // reward for a flawless wave: starts as the attacks start, so it isn't wasted
         S.star = Math.max(S.star, S.starOnAttack);
@@ -358,6 +389,7 @@ export function createGame({ field, root, input, headLocal }) {
 
     // hits
     for (const s of shots) {
+      if (boss?.hit(s)) { s.dead = true; continue; }
       for (const e of enemies) {
         if (s.dead || !hittable(e) || !near(s, e, e.key === 'F' ? 0.11 : 0.085)) continue;
         s.dead = true;
@@ -391,7 +423,7 @@ export function createGame({ field, root, input, headLocal }) {
     enemies = enemies.filter((e) => e.alive);
 
     // wave end
-    if (playing && !enemies.length) {
+    if (playing && !enemies.length && (!boss || boss.done)) {
       if (!S.waveDone) {
         S.waveDone = true;
         S.nextWave = 1.5;
@@ -548,7 +580,8 @@ export function createGame({ field, root, input, headLocal }) {
       S.shield && ['SHIELD', '#60ff90'],
       S.power && [`${POWERS[S.power].label} ${Math.ceil(S.powerTime)}`, S.power === 'spread' ? '#ff8c2e' : '#40e0ff'],
     ].filter(Boolean);
-    const key = `${S.score}|${S.hi}|${S.wave}|${S.lives}|${msg}|${status.map((x) => x[0]).join()}`;
+    const bossBar = boss && !boss.done && !msg ? Math.ceil(boss.hpFrac * 60) : -1;
+    const key = `${S.score}|${S.hi}|${S.wave}|${S.lives}|${msg}|${status.map((x) => x[0]).join()}|${bossBar}`;
     if (key === S.boardKey) return;
     S.boardKey = key;
     const { ctx: c, canvas } = board;
@@ -570,6 +603,11 @@ export function createGame({ field, root, input, headLocal }) {
     for (const [text, colour] of status.reverse()) { c.fillStyle = colour; fitText(c, text, x, 128, 28, 300); x -= c.measureText(text).width + 28; }
     c.textAlign = 'center'; c.fillStyle = '#ff6af0';
     fitText(c, msg, 512, 182, 46, 940);
+    if (bossBar >= 0) { // boss health
+      c.fillStyle = '#ff2050'; c.textAlign = 'left'; fitText(c, 'BOSS', 140, 188, 34, 120);
+      c.strokeStyle = '#ff2050'; c.lineWidth = 3; c.strokeRect(250, 188, 620, 34);
+      c.fillRect(255, 193, 610 * (bossBar / 60), 24);
+    }
     board.refresh();
   }
 
@@ -590,8 +628,16 @@ export function createGame({ field, root, input, headLocal }) {
     // stars cruise faster every wave (about 35 m/s by wave 10) with a surge as each new wave starts
     get starSpeed() { return Math.min(50, 4 + Math.max(0, S.wave - 1) * 3.5) + S.warp * 12; },
     get stress() { return S.stress; },
+    // what the music should be doing
+    get music() {
+      const scene = S.mode === 'title' ? 'title' : S.mode === 'gameover' ? 'gameover'
+        : boss && !boss.done ? 'boss' : S.bonus && enemies.length ? 'bonus'
+          : enemies.length && !enemies.some((e) => e.state === 'wait') ? 'attack' : 'entry';
+      const bpm = { title: 96, gameover: 80, boss: 92, bonus: 118 }[scene] ?? Math.min(132, 100 + 2 * S.normalCount);
+      return { scene, bpm, diving: enemies.some((e) => e.alive && diving(e)) };
+    },
     get state() { // read-only snapshot, for debugging and tests
-      return { mode: S.mode, wave: S.wave, score: S.score, lives: S.lives, bonus: S.bonus, power: S.power, powerTime: S.powerTime, shield: S.shield, star: S.star,
+      return { mode: S.mode, wave: S.wave, score: S.score, lives: S.lives, bonus: S.bonus, boss: boss ? (boss.done ? 'done' : boss.fighting ? 'fight' : 'other') : null, bossHp: boss?.hpFrac, power: S.power, powerTime: S.powerTime, shield: S.shield, star: S.star,
         enemies: enemies.length, states: enemies.map((e) => e.state + (e.path?.diving ? '*' : '')).join(','), banner: S.banner > 0 ? S.bannerText : '' };
     },
     get counts() { return `enemies ${enemies.filter(visible).length}  particles ${fx.particleCount}  decor ${decorMesh.count}`; },
