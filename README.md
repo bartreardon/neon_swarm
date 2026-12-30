@@ -112,7 +112,7 @@ Every effect is synthesized unless `sfx/` has a file with its name, which then r
 | `extraLife` | an extra life |
 | `blip` | menu moves and presses |
 
-`shoot`, `explode`, `clank` and `deflect` are positioned in 3D where they happen; menu and reward sounds aren't.
+All of these play from where they happen in 3D, except `pickup`, `wave`, `bonus`, `extraLife` and `blip`, which play straight in your ears.
 
 The mix: effects and music go through a limiter, so busy moments squash instead of distorting; music sits a little under the effects at equal volume settings, and dips under explosions, deaths, pickups and wave starts.
 
