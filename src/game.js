@@ -7,7 +7,7 @@ import { createBoss } from './boss.js';
 import { SHIPS, shipMaterial, buildPlayer, buildMissile, PLAYER_MUZZLES, PLAYER_ENGINES, POWER_ICONS } from './ships.js';
 import {
   TYPES, LAYOUTS, COLS, waveKind, difficulty, slotPos,
-  ENTRY_KINDS, entryPath, divePath, returnPath, BONUS_KINDS, bonusPath,
+  ENTRY_KINDS, entryPath, divePath, returnPath, BONUS_KINDS, bonusPath, DEMO_KINDS, demoPath,
 } from './waves.js';
 
 // Gameplay is 2D in playfield coordinates (u across, v away from you, metres). h lifts things out of the
@@ -26,7 +26,10 @@ const POWERS = {
   missile: { color: 0xff6a30, label: 'HOMING MISSILE', time: 0 },
 };
 const MISSILES_FROM_WAVE = 10, MAX_MISSILES = 3;
-const SPLASH = 0.32; // missile blast radius: 3 damage at the centre, 2 further out, 1 at the edge
+const SPLASH = 0.32;
+// the player can move forwards and back within the first two rows of the grid (lines every 0.25 m);
+// it starts, and respawns, at the front of that
+const PLAYER_V_MIN = 0.14, PLAYER_V_MAX = 0.45; // missile blast radius: 3 damage at the centre, 2 further out, 1 at the edge
 const STATUS = { double: 'DOUBLE', spread: 'SPREAD', rapid: 'RAPID', laser: 'LASER' };
 const RAPID_AT = 25, LASER_AT = 50; // kill streaks (without losing a life) that unlock them
 const MAX_MOD_TIME = 30;
@@ -110,14 +113,14 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   // --- state ------------------------------------------------------------------------------------
   const S = {
     mode: 'title', score: 0, hi: +localStorage.getItem('neonSwarmHi') || 0, lives: 3, wave: 0, normalCount: 0,
-    time: 0, cooldown: 0, respawn: 0, invuln: 0, diveTimer: 2, fireTimer: 3, nextWave: 0, waveDone: false,
+    time: 0, cooldown: 0, respawn: 0, demoT: 2, overT: 0, invuln: 0, diveTimer: 2, fireTimer: 3, nextWave: 0, waveDone: false,
     banner: 0, bannerText: '', lock: 0, muzzle: 0, star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT, jolt: 0, warp: 0, sway: 0,
     bonus: false, bonusHits: 0, bonusTotal: 0,
     power: null, powerTime: 0, shield: false, rapid: 0, laser: 0, streak: 0, beamTick: 0, beamSfx: 0, missiles: 0,
     stress: 0, emitAcc: 0, boardKey: '',
   };
   let D = difficulty(1);
-  const player = { u: 0, v: 0.45, h: 0.05, alive: true, bank: 0 };
+  const player = { u: 0, v: PLAYER_V_MAX, h: 0.05, alive: true, bank: 0 };
   let enemies = [], shots = [], bombs = [], powers = [];
   let boss = null;
 
@@ -275,7 +278,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     const normals = Array.from({ length: skipped }, (_, i) => waveKind(i + 1)).filter((k) => k === 'normal').length;
     Object.assign(S, { mode: 'playing', score: 0, lives: 3, wave: skipped, normalCount: normals, invuln: 2, power: null, shield: false,
       rapid: 0, laser: 0, streak: 0, missiles: 0, star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT });
-    Object.assign(player, { u: 0, alive: true });
+    Object.assign(player, { u: 0, v: PLAYER_V_MAX, alive: true });
     shots = []; bombs = []; powers = []; missiles = [];
     startWave();
   }
@@ -434,6 +437,8 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       const move = input.targetU == null ? input.moveX * 1.5 * dt // controller / keyboard
         : clamp(input.targetU - player.u, -2.5 * dt, 2.5 * dt); // hand: follow the pinch, a little faster
       player.u = clamp(player.u + move, -HW + 0.09, HW - 0.09);
+      const moveV = input.targetV == null ? (input.moveY ?? 0) * 1.0 * dt : clamp(input.targetV - player.v, -1.8 * dt, 1.8 * dt);
+      player.v = clamp(player.v + moveV, PLAYER_V_MIN, PLAYER_V_MAX);
       player.steer = move / dt / 1.5;
       S.cooldown -= dt;
       const pattern = SHOT_PATTERNS[S.power ?? 'none'];
@@ -467,7 +472,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     player.bank = lerp(player.bank, playing && player.alive ? -clamp(player.steer ?? 0, -1, 1) * 0.5 : 0, Math.min(1, dt * 10));
     S.invuln -= dt;
     if (!player.alive && playing && (S.respawn -= dt) <= 0) {
-      Object.assign(player, { u: 0, alive: true });
+      Object.assign(player, { u: 0, v: PLAYER_V_MAX, alive: true });
       S.invuln = 2;
     }
 
@@ -503,6 +508,20 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       }
     }
 
+    // title and game over screens: the formation puts on a display, small groups peeling off in long,
+    // smooth loops and gliding back into place (nothing attacks)
+    if (!playing && launched && !S.bonus && !boss && (S.demoT -= dt) <= 0) {
+      S.demoT = rand(1.4, 2.4);
+      const ready = enemies.filter((e) => e.alive && e.state === 'form');
+      if (ready.length && enemies.filter((e) => e.alive && e.state !== 'form').length < 9) {
+        const lead = pick(ready), kind = pick(DEMO_KINDS), dir = lead.u < 0 ? -1 : 1;
+        const group = [lead, ...ready.filter((x) => x !== lead && x.row === lead.row && Math.abs(x.col - lead.col) <= 1).slice(0, 2)];
+        group.forEach((e, i) => {
+          e.launch = () => follow(e, demoPath(kind, new THREE.Vector3(e.u, e.h, e.v), e.slot, ctx(), dir), toFormation(e), { toSlot: true, speed: D.pathSpeed * 0.7 });
+          if (i) { e.state = 'hold'; e.delay = i * 0.3; } else e.launch();
+        });
+      }
+    }
     for (const e of enemies) if (e.alive) updateEnemy(e, dt);
     for (const s of shots) { s.u += s.vu * dt; s.v += 4.5 * dt; }
     for (const b of bombs) { b.u += b.vu * dt; b.v += b.vv * dt; b.h = Math.max(0.03, b.h - dt * 1.2); }
@@ -797,6 +816,71 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   }
 
   // the scoreboard hangs above the far end, kept upright whatever the tilt
+  // GAME OVER, floating upright over the middle of the grid: the words in layers that step back from a bright
+  // face to a dark magenta, so it reads as solid lettering; it springs up, bobs and sways, and the play
+  // again prompt appears under it
+  const overSign = (() => {
+    const group = new THREE.Group();
+    const words = createPanel(1024, 256, 1.5, 0.375);
+    const c = words.ctx;
+    c.font = 'bold 200px ui-monospace, Menlo, monospace';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#fff';
+    c.shadowColor = '#fff';
+    c.shadowBlur = 18;
+    c.fillText('GAME OVER', 512, 132, 980);
+    words.refresh();
+    const colours = [0x2a0628, 0x4a0c46, 0x6e1266, 0x961a88, 0xc028ac, 0xffc8f6];
+    colours.forEach((colour, k) => {
+      const mat = words.mesh.material.clone();
+      mat.color.set(colour);
+      const layer = new THREE.Mesh(words.mesh.geometry, mat);
+      layer.position.z = -(colours.length - 1 - k) * 0.007;
+      group.add(layer);
+    });
+    const halo = new THREE.Mesh(words.mesh.geometry, words.mesh.material.clone());
+    halo.material.color.set(0xff40d0);
+    halo.material.blending = THREE.AdditiveBlending;
+    halo.material.opacity = 0.35;
+    halo.scale.set(1.04, 1.12, 1);
+    halo.position.z = 0.002;
+    group.add(halo);
+    const prompt = createPanel(1024, 160, 1.0, 0.156);
+    const p = prompt.ctx;
+    p.textAlign = 'center';
+    p.textBaseline = 'middle';
+    p.shadowColor = '#3cf0ff';
+    p.shadowBlur = 14;
+    p.fillStyle = '#bff8ff';
+    p.font = 'bold 84px ui-monospace, Menlo, monospace';
+    p.fillText('PLAY AGAIN?  Y / N', 512, 62, 990);
+    p.shadowBlur = 0;
+    p.fillStyle = '#7fb8c8';
+    p.font = '34px ui-monospace, Menlo, monospace';
+    p.fillText('controller: Y yes   B no', 512, 134, 990);
+    prompt.refresh();
+    prompt.mesh.position.set(0, -0.27, 0.01);
+    group.add(prompt.mesh);
+    group.visible = false;
+    root.add(group);
+    return { group, prompt: prompt.mesh, front: group.children[colours.length - 1], halo };
+  })();
+
+  function placeOverSign(dt) {
+    const show = S.mode === 'gameover';
+    overSign.group.visible = show;
+    S.overT = show ? S.overT + dt : 0;
+    if (!show) return;
+    const t = S.overT;
+    const pop = t < 0.6 ? 1 - Math.pow(1 - t / 0.6, 3) * Math.cos(t * 9) : 1; // springs up with a little overshoot
+    overSign.group.scale.setScalar(Math.max(0.01, pop));
+    overSign.group.position.set(0, 0.42 + Math.sin(t * 1.4) * 0.025, -L * 0.42);
+    overSign.group.rotation.set(-THREE.MathUtils.degToRad(field.tilt), Math.sin(t * 0.6) * 0.12, Math.sin(t * 0.9) * 0.02);
+    overSign.halo.material.opacity = 0.25 + Math.sin(t * 3) * 0.12;
+    overSign.prompt.visible = S.lock <= 0;
+  }
+
   function placeBoard() {
     board.mesh.position.set(0, 0.55, -(L + 0.35));
     board.mesh.rotation.x = -THREE.MathUtils.degToRad(field.tilt);
@@ -815,13 +899,15 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   toTitle();
 
   return {
-    update(dt) { frameDt = Math.max(dt, 1e-3); fx.step(dt); update(dt); placeBoard(); },
+    update(dt) { frameDt = Math.max(dt, 1e-3); fx.step(dt); update(dt); placeBoard(); placeOverSign(dt); },
     get joltOffset() { return S.jolt * 0.03 * Math.sin(S.time * 50); },
     // stars cruise faster every wave (about 35 m/s by wave 10) with a surge as each new wave starts
     get starSpeed() { return Math.min(50, 4 + Math.max(0, S.wave - 1) * 3.5) + S.warp * 12; },
     get stress() { return S.stress; },
     // what the music should be doing
     get playerU() { return player.u; },
+    get playerPos() { return { u: player.u, v: player.v }; },
+    playerVRange: { vMin: PLAYER_V_MIN, vMax: PLAYER_V_MAX },
     get prompting() { return S.mode === 'gameover'; }, // the play-again prompt is up (or about to be)
     get music() {
       const scene = S.mode === 'title' ? 'title' : S.mode === 'gameover' ? 'gameover'

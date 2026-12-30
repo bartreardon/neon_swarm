@@ -107,6 +107,28 @@ export function divePath(kind, from, { L, HW, head, playerU }, dir) {
 }
 
 // --- returns: back to the formation slot after a dive ---------------------------------------------------
+// Title-screen demo flights: long, smooth showpiece loops out of the formation and back into the slot.
+// Nothing here attacks; the curves are wide and gentle so they read as display flying, not dives.
+export const DEMO_KINDS = ['swoop', 'figure8', 'climb', 'weave'];
+export function demoPath(kind, from, slot, { L, HW }, dir) {
+  const W = HW - 0.15, x = from.x;
+  switch (kind) {
+    case 'swoop': return curve([ // out wide, sweep down the field, across the near end and back up the other side
+      from, V(x + dir * 0.25, 0.08, from.z - 0.25), V(dir * W, 0.16, L * 0.55), V(dir * W * 0.6, 0.1, 0.75),
+      V(-dir * W * 0.6, 0.12, 0.7), V(-dir * W, 0.2, L * 0.5), V(slot.x - dir * 0.3, 0.12, slot.z + 0.15), slot]);
+    case 'figure8': return curve([ // a loop on each side of the field
+      from, V(x + dir * 0.2, 0.06, from.z - 0.3), V(dir * W * 0.5, 0.1, L * 0.45), V(dir * W, 0.16, L * 0.6),
+      V(dir * W * 0.5, 0.2, L * 0.78), V(0, 0.14, L * 0.55), V(-dir * W * 0.5, 0.1, L * 0.35),
+      V(-dir * W, 0.16, L * 0.5), V(-dir * W * 0.5, 0.2, L * 0.7), V(slot.x, 0.1, slot.z + 0.2), slot]);
+    case 'climb': return curve([ // up high in a slow arc, rolling over the top, and back down into place
+      from, V(x + dir * 0.15, 0.25, from.z - 0.2), V(x + dir * 0.6, 0.7, L * 0.55), V(x, 0.95, L * 0.4),
+      V(x - dir * 0.6, 0.7, L * 0.55), V(slot.x - dir * 0.15, 0.25, slot.z + 0.2), slot]);
+    default: return curve([ // 'weave': a long S-curve down to the near end and straight back up the middle
+      from, V(x + dir * 0.3, 0.06, from.z - 0.4), V(-dir * W * 0.7, 0.1, L * 0.5), V(dir * W * 0.7, 0.12, L * 0.3),
+      V(0, 0.14, 0.6), V(-dir * W * 0.4, 0.2, L * 0.4), V(slot.x, 0.14, slot.z - 0.3), slot]);
+  }
+}
+
 export function returnPath(kind, from, slot, { L, head }) {
   if (kind === 'overhead') { // from behind the player, back over their head and down into the field
     return curve([from, V(from.x * 0.4, head.y + 1.1, head.z + 0.6), V(0, 1.0, L * 0.7), slot]);

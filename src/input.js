@@ -37,12 +37,14 @@ let pad = null;
 
 export const input = {
   moveX: 0,
+  moveY: 0, // forwards (+) and back, within the player's two rows
   fire: false,
   actions: new Set(),
   padId: 'none',
   // set each frame by the VR hand tracking: u = where the pinching hand wants the ship (or null), pinch = firing
-  hand: { u: null, pinch: false },
+  hand: { u: null, v: null, pinch: false },
   targetU: null,
+  targetV: null,
 
   update() {
     this.actions.clear();
@@ -51,17 +53,22 @@ export const input = {
     const edge = (i) => btn(i) && !prevButtons[i];
 
     let mx = (held.has('ArrowRight') || held.has('KeyD') ? 1 : 0) - (held.has('ArrowLeft') || held.has('KeyA') ? 1 : 0);
+    let my = (held.has('ArrowUp') || held.has('KeyW') ? 1 : 0) - (held.has('ArrowDown') || held.has('KeyS') ? 1 : 0);
     let fire = held.has('Space');
     if (pad) {
-      const ax = pad.axes[0] ?? 0;
+      const ax = pad.axes[0] ?? 0, ay = pad.axes[1] ?? 0;
       if (Math.abs(ax) > 0.18) mx += ax;
+      if (Math.abs(ay) > 0.25) my -= ay; // stick up is negative
       mx += (btn(15) ? 1 : 0) - (btn(14) ? 1 : 0);
+      my += (btn(12) ? 1 : 0) - (btn(13) ? 1 : 0);
       fire ||= btn(0) || btn(7);
     }
     this.moveX = Math.max(-1, Math.min(1, mx));
+    this.moveY = Math.max(-1, Math.min(1, my));
     this.fire = fire || this.hand.pinch;
     // a pinching hand steers, unless the controller or keyboard is being used
     this.targetU = mx === 0 && this.hand.pinch ? this.hand.u : null;
+    this.targetV = my === 0 && this.hand.pinch ? this.hand.v : null;
 
     for (const [a, codes] of Object.entries(KEY_ACTIONS)) if (codes.some((c) => tapped.has(c))) this.actions.add(a);
     if (pad) {

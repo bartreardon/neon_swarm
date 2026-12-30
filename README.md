@@ -27,7 +27,7 @@ The CA's private key lives in `~/Library/Application Support/mkcert`. Anything h
 
 | | Keyboard | Xbox controller |
 |---|---|---|
-| Move | ←/→ or A/D | left stick / d-pad |
+| Move | ←/→ or A/D, and ↑/↓ or W/S forwards and back (within the first two rows) | left stick / d-pad |
 | Fire | Space | A or RT |
 | Homing missile (from wave 10) | X | X |
 | Start / resume | Enter / Space | A |
@@ -49,7 +49,7 @@ The CA's private key lives in `~/Library/Application Support/mkcert`. Anything h
 
 The menu has the volumes, a **jukebox** that plays any track on its own, an **enemy guide** that shows every enemy and power-up up close with its points, the playfield layout, and (in VR) Exit VR.
 
-**Hands only (VR):** no controller needed. Pinch anywhere to fire, and keep pinching while you move your hand left and right to steer, like dragging on a trackpad. While steering, pinch with your other hand to fire a homing missile. Pinch on the title screen to start. To open the menu, look at the MENU button by the near left corner of the playfield and pinch; in the menu, look at a row and pinch. A controller or keyboard is still the better way to play.
+**Hands only (VR):** no controller needed. Pinch anywhere to fire, and keep pinching while you move your hand left and right to steer, like dragging on a trackpad. Moving your hand towards or away from you moves the ship forwards and back. While steering, pinch with your other hand to fire a homing missile. Pinch on the title screen to start. To open the menu, look at the MENU button by the near left corner of the playfield and pinch; in the menu, look at a row and pinch. A controller or keyboard is still the better way to play.
 
 Drag with the mouse to look around; double-click resets the view. The game pauses itself when the tab is hidden or the headset's system overlay opens.
 

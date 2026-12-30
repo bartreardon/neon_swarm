@@ -232,9 +232,9 @@ const menuButton = (() => {
 const fieldTmp = new THREE.Vector3();
 const hands = createHands({
   renderer,
-  toFieldU: (world) => playfield.group.worldToLocal(fieldTmp.copy(world)).x,
-  playerU: () => game.playerU,
-  limit: field.width / 2 - 0.09,
+  toField: (world) => { const l = playfield.group.worldToLocal(fieldTmp.copy(world)); return { u: l.x, v: -l.z }; },
+  player: () => game.playerPos,
+  limit: { u: field.width / 2 - 0.09, ...game.playerVRange },
   onPress: pressAt,
   onPoint: pointAt,
 });
