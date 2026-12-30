@@ -142,7 +142,7 @@ const mainPage = {
     : 'Enter or click: select   Backspace: back   arrows: move, change\nEsc: resume   drag to look around, double-click to reset'),
 };
 
-const catName = { level: 'LEVEL', boss: 'BOSS ', menu: 'MENU ' };
+const catName = { level: 'LEVEL', boss: 'BOSS ', menu: 'MENU ', gameover: 'OVER ' };
 const jukeboxPage = {
   title: 'JUKEBOX',
   items: () => (music.tracks.length ? [
@@ -153,7 +153,7 @@ const jukeboxPage = {
       onSelect: () => music.playTrack(t),
     })),
   ] : [{ label: 'No music files found: playing generated music' }]),
-  footer: () => 'Add tracks to music/level, music/boss or music/menu,\nthen reload the page.',
+  footer: () => 'Add tracks to music/level, boss, menu or gameover,\nthen reload the page.',
   onClose: () => music.stopJukebox(),
 };
 

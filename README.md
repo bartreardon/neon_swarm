@@ -91,7 +91,8 @@ Tracks live in three folders, and the server lists whatever is in them each time
 |---|---|
 | `music/level/` | during normal waves and bonus stages: all of them, in random order, never the same one twice in a row |
 | `music/boss/` | boss waves: the level music fades out and a boss track fades in, looping until the boss is beaten |
-| `music/menu/` | title screen, game over and the menu (one at random, looping) |
+| `music/menu/` | title screen and the menu (one at random, looping) |
+| `music/gameover/` | game over: one at random, looping, and it keeps playing if you go back to the title screen (or open the menu) until you start a new game. If the folder is empty, game over plays menu music |
 
 Any format Safari can decode works (`.m4a`, `.mp3`, `.wav`, ...). Pausing fades the game music out and resuming carries on from the same spot. Music ducks under big explosions. A file that won't decode is skipped (and marked "can't play" in the jukebox).
 
