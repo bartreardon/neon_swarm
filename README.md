@@ -89,6 +89,33 @@ Tracks are decoded into memory (about 23 MB per minute of audio) and only the la
 
 If `music/` is empty, the game falls back to the synthwave generated live in `src/music.js`.
 
+## Sound effects
+
+Every effect is synthesized unless `sfx/` has a file with its name, which then replaces it: `sfx/explode.wav`, for example. For variety, give several takes a number (`explode-1.wav`, `explode-2.wav`, ...), and one is picked at random each time, with a slight pitch variation. Reload to pick up new files. Any format the music folders take works; short `.wav` files decode fastest.
+
+| Name | When |
+|---|---|
+| `shoot` | each player shot (several a second; keep it short) |
+| `laser` | the laser beam: looped for as long as the beam is on, so make it loop seamlessly |
+| `explode` | an enemy destroyed |
+| `explodeBig` | a flagship or boss pod destroyed, and the boss's final blast |
+| `clank` | a hit that doesn't destroy (armoured enemies, flagships, the boss's pods and core) |
+| `deflect` | a shot bouncing off the boss's core shield |
+| `shieldHit` | your shield absorbing a hit, and the boss's shield going down |
+| `death` | you're destroyed |
+| `bossDeath` | the boss destroyed |
+| `dive` | an enemy starting a dive at you (follows the enemy) |
+| `whoosh` | something flying past you or over your head, and the boss flying in (follows it) |
+| `pickup` | collecting a power-up |
+| `wave` | a new wave starting |
+| `bonus` | a bonus stage starting, and flawless and perfect rewards |
+| `extraLife` | an extra life |
+| `blip` | menu moves and presses |
+
+`shoot`, `explode`, `clank` and `deflect` are positioned in 3D where they happen; menu and reward sounds aren't.
+
+The mix: effects and music go through a limiter, so busy moments squash instead of distorting; music sits a little under the effects at equal volume settings, and dips under explosions, deaths, pickups and wave starts.
+
 ## Performance testing
 
 - Browsers cap frame rate at the display refresh rate. Use the **work ms** lines, not fps. The target is 100 fps, which means a 10 ms budget.

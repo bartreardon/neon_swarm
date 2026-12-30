@@ -1,9 +1,16 @@
-// Synthesized sound effects (no audio files). Sounds given a world position are spatialised with HRTF, and
-// "follow" sounds track a moving object. Browsers only allow audio after a user gesture, so the context is
-// created on the first click or key press (entering VR counts).
+// Sound effects. Each one is synthesized unless there's a file for it in sfx/ (sfx/explode.wav, or several
+// takes: sfx/explode-1.wav, sfx/explode-2.wav, played at random), which replaces it. Sounds given a world
+// position are spatialised with HRTF, and "follow" sounds track a moving object. Browsers only allow audio
+// after a user gesture, so the context is created on the first click or key press (entering VR counts).
+//
+// Mix: effects and music meet in a limiter, so loud moments squash instead of clipping, and the music
+// ducks under explosions, deaths and big moments so the effects punch through fast-paced tracks.
 import * as THREE from 'three';
 
-let ctx = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null;
+let ctx = null, master = null, sfxBus = null, musicBus = null, musicDuck = null, noiseBuf = null;
+const MUSIC_LEVEL = 0.6; // music sits under the effects at equal volume settings
+const assets = {}; // effect name -> decoded takes
+let assetUrls = null; // effect name -> urls, from the server's list
 // volume steps cycled from the pause menu, saved between visits
 export const VOLUME_STEPS = [1, 0.66, 0.33, 0];
 const vol = { music: +(localStorage.getItem('neonSwarmMusic') ?? 1), sfx: +(localStorage.getItem('neonSwarmSfx') ?? 1) };
@@ -12,18 +19,29 @@ const followers = new Set();
 export function unlockAudio() {
   if (!ctx) {
     ctx = new AudioContext();
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -8;
+    limiter.knee.value = 4;
+    limiter.ratio.value = 12;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.2;
+    limiter.connect(ctx.destination);
     master = ctx.createGain();
-    master.gain.value = 0.5;
-    master.connect(ctx.destination);
+    master.gain.value = 0.85;
+    master.connect(limiter);
     sfxBus = ctx.createGain();
     sfxBus.gain.value = vol.sfx;
     sfxBus.connect(master);
+    musicDuck = ctx.createGain();
+    musicDuck.gain.value = MUSIC_LEVEL;
+    musicDuck.connect(master);
     musicBus = ctx.createGain();
     musicBus.gain.value = vol.music;
-    musicBus.connect(master);
+    musicBus.connect(musicDuck);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    decodeAssets();
   }
   if (ctx.state === 'suspended') ctx.resume();
 }
@@ -41,8 +59,8 @@ function output(pos) {
   const p = ctx.createPanner();
   p.panningModel = 'HRTF';
   p.distanceModel = 'inverse';
-  p.refDistance = 1;
-  p.rolloffFactor = 0.8;
+  p.refDistance = 2.5; // the whole playfield is within a few metres: keep far-end sounds loud
+  p.rolloffFactor = 0.5;
   setPos(p, pos);
   p.connect(sfxBus);
   return p;
@@ -68,8 +86,8 @@ function tone(type, f0, f1, dur, vol, dest, delay = 0) {
   o.stop(t0 + dur + 0.05);
 }
 
-function noise(dur, vol, type, f0, f1, dest, attack = 0.005) {
-  const t0 = ctx.currentTime;
+function noise(dur, vol, type, f0, f1, dest, attack = 0.005, delay = 0) {
+  const t0 = ctx.currentTime + delay;
   const s = ctx.createBufferSource();
   s.buffer = noiseBuf;
   s.loop = true;
@@ -91,31 +109,156 @@ function follow(get, dur) {
   return out;
 }
 
-const arpeggio = (notes, step, type, vol) => notes.forEach((f, i) => tone(type, f, f * 1.01, step * 1.6, vol, sfxBus, i * step));
+const arpeggio = (notes, step, type, vol, dest = sfxBus) => notes.forEach((f, i) => tone(type, f, f * 1.01, step * 1.6, vol, dest, i * step));
 
 const live = (fn) => (...args) => { if (ctx && ctx.state === 'running') fn(...args); };
 
+// soft-clipping, for weight: louder without spiking
+let crunchCurve = null;
+function crunch(dest, drive = 3) {
+  if (!crunchCurve) {
+    crunchCurve = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) { const x = (i / 1023) * 2 - 1; crunchCurve[i] = Math.tanh(x * drive); }
+  }
+  const w = ctx.createWaveShaper();
+  w.curve = crunchCurve;
+  w.connect(dest);
+  return w;
+}
+const crack = (vol, dest) => noise(0.025, vol, 'highpass', 3000, 1500, dest, 0.001); // a sharp transient at the front
+
+// lower the music for a moment (multiplies: several at once go deeper, down to a floor)
+export function duckMusic(depth, secs) {
+  if (!musicDuck) return;
+  const g = musicDuck.gain, now = ctx.currentTime;
+  const to = Math.max(0.15, Math.min(g.value / MUSIC_LEVEL, depth)) * MUSIC_LEVEL;
+  g.cancelScheduledValues(now);
+  g.setValueAtTime(to, now);
+  g.linearRampToValueAtTime(MUSIC_LEVEL, now + secs);
+}
+
+// --- files in sfx/ replace the synthesized sounds ---
+// the server's list, fetched when the page loads; decoded once audio is unlocked
+if (globalThis.fetch && globalThis.location) {
+  fetch('music/tracks.json', { cache: 'no-store' }).then((r) => r.json()).then((list) => {
+    assetUrls = {};
+    for (const url of list.sfx ?? []) {
+      const name = decodeURIComponent(url.split('/').pop()).replace(/\.[^.]+$/, '').replace(/[-_ ]\d+$/, '');
+      (assetUrls[name] ??= []).push(url);
+    }
+    decodeAssets();
+  }).catch(() => {});
+}
+function decodeAssets() {
+  if (!ctx || !assetUrls) return;
+  for (const [name, urls] of Object.entries(assetUrls)) {
+    for (const url of urls) {
+      fetch(url).then((r) => r.arrayBuffer()).then((d) => ctx.decodeAudioData(d))
+        .then((buf) => (assets[name] ??= []).push(buf))
+        .catch((err) => console.warn(`sfx: can't play ${url}:`, err));
+    }
+  }
+  assetUrls = null;
+}
+// play a take of the named file into dest; false if there's no file for it
+function playFile(name, dest, loop = false) {
+  const takes = assets[name];
+  if (!takes?.length) return null;
+  const src = ctx.createBufferSource();
+  src.buffer = takes[Math.floor(Math.random() * takes.length)];
+  src.playbackRate.value = loop ? 1 : 1 + (Math.random() - 0.5) * 0.06; // a little variation between plays
+  src.loop = loop;
+  src.connect(dest);
+  src.start();
+  return src;
+}
+const fileLength = (name) => assets[name]?.[0]?.duration ?? 0;
+
+// An effect: plays its file if there is one, otherwise the synth. `place` turns the call's first argument
+// into where the sound goes: a position (or none), or a getter to follow. `duck` dips the music.
+function effect(name, synth, { place = 'at', length = 1, duck = null } = {}) {
+  return live((where, ...rest) => {
+    const out = place === 'follow' ? follow(where, (fileLength(name) || rest[0] || length) + 0.2) : output(where);
+    if (!playFile(name, out)) synth(out, ...rest);
+    if (duck) duckMusic(...duck);
+  });
+}
+
+// the laser is a hum while the beam is on: with a file, it loops (trimmed when the calls stop)
+let laserLoop = null;
+function laserHum(pos) {
+  if (assets.laser?.length) {
+    if (!laserLoop) {
+      const g = ctx.createGain();
+      const out = output(pos);
+      g.connect(out);
+      const src = playFile('laser', g, true);
+      laserLoop = { src, g, out };
+    } else if (pos) setPos(laserLoop.out, pos);
+    laserLoop.until = ctx.currentTime + 0.18;
+    return;
+  }
+  const out = output(pos);
+  tone('sawtooth', 190, 170, 0.12, 0.07, out);
+  tone('square', 1900, 1700, 0.1, 0.025, out);
+}
+
+const boom = (out, big) => { // an explosion: crack, crunchy body, and a thump you feel
+  crack(big ? 1 : 0.7, out);
+  const body = crunch(out, big ? 4 : 3);
+  noise(big ? 0.8 : 0.38, big ? 0.9 : 0.6, 'lowpass', big ? 4000 : 5000, 120, body);
+  tone('sine', big ? 120 : 160, big ? 30 : 45, big ? 0.7 : 0.28, big ? 0.9 : 0.6, body);
+  if (big) noise(0.5, 0.4, 'bandpass', 1200, 200, out, 0.01, 0.09); // a second, rumbling burst
+};
+
 export const sfx = {
-  shoot: live((pos) => tone('square', 1320, 520, 0.07, 0.07, output(pos))),
+  shoot: effect('shoot', (out) => {
+    tone('square', 1500, 560, 0.06, 0.13, out);
+    tone('triangle', 320, 110, 0.05, 0.2, out);
+    crack(0.25, out);
+  }),
+  laser: live(laserHum),
   explode: live((pos, big = false) => {
     const out = output(pos);
-    noise(big ? 0.7 : 0.35, big ? 0.9 : 0.5, 'lowpass', big ? 2400 : 3200, 120, out);
-    if (big) tone('sine', 160, 40, 0.6, 0.4, out);
+    if (!playFile(big ? 'explodeBig' : 'explode', out)) boom(out, big);
+    duckMusic(big ? 0.45 : 0.8, big ? 0.7 : 0.25);
   }),
-  clank: live((pos) => { const out = output(pos); tone('triangle', 520, 380, 0.12, 0.25, out); tone('square', 1040, 900, 0.05, 0.06, out); }),
-  death: live((pos) => { const out = output(pos); noise(1.3, 1, 'lowpass', 1800, 60, out); tone('sawtooth', 220, 30, 1.2, 0.3, out); }),
-  dive: live((get) => tone('sine', 1500, 260, 0.9, 0.12, follow(get, 1))),
-  whoosh: live((get, dur = 2) => noise(dur, 0.5, 'bandpass', 500, 2400, follow(get, dur + 0.2), dur * 0.4)),
-  shieldHit: live((pos) => { const out = output(pos); tone('sine', 880, 1760, 0.25, 0.3, out); noise(0.3, 0.3, 'highpass', 3000, 6000, out); }),
-  // laser hum, retriggered every 0.1 s while the beam is on
-  laser: live((pos) => { const out = output(pos); tone('sawtooth', 190, 170, 0.12, 0.035, out); tone('square', 1900, 1700, 0.1, 0.012, out); }),
-  // a shot bouncing off the boss's core shield: a short glassy ping, not the clank of a hit
-  deflect: live((pos) => { const out = output(pos); tone('triangle', 2200, 1500, 0.07, 0.12, out); noise(0.05, 0.08, 'highpass', 5000, 7000, out); }),
-  pickup: live(() => arpeggio([660, 880, 1100, 1320], 0.06, 'square', 0.08)),
-  wave: live(() => arpeggio([330, 440, 554, 660, 880], 0.09, 'triangle', 0.2)),
-  bonus: live(() => arpeggio([523, 659, 784, 1046, 784, 1046, 1318], 0.1, 'square', 0.09)),
-  blip: live(() => tone('square', 660, 660, 0.06, 0.06, sfxBus)),
-  extraLife: live(() => arpeggio([523, 659, 784, 1046, 1318, 1568, 2093], 0.07, 'square', 0.1)),
+  clank: effect('clank', (out) => {
+    crack(0.35, out);
+    tone('triangle', 640, 420, 0.1, 0.45, out);
+    tone('square', 1280, 1000, 0.05, 0.12, out);
+  }),
+  deflect: effect('deflect', (out) => {
+    tone('triangle', 2200, 1500, 0.07, 0.25, out);
+    noise(0.05, 0.15, 'highpass', 5000, 7000, out);
+  }),
+  death: effect('death', (out) => {
+    crack(1, out);
+    const body = crunch(out, 4);
+    noise(1.4, 1, 'lowpass', 3000, 60, body);
+    tone('sawtooth', 220, 30, 1.2, 0.4, body);
+    tone('sine', 90, 25, 1.1, 0.9, body);
+  }, { duck: [0.3, 1.6] }),
+  bossDeath: effect('bossDeath', (out) => {
+    crack(1, out);
+    const body = crunch(out, 5);
+    noise(2.2, 1, 'lowpass', 3500, 50, body);
+    tone('sine', 70, 20, 2, 1, body);
+    tone('sawtooth', 160, 25, 1.8, 0.35, body);
+    noise(1.2, 0.5, 'bandpass', 900, 150, out, 0.01, 0.25);
+  }, { duck: [0.2, 2.5] }),
+  shieldHit: effect('shieldHit', (out) => {
+    crack(0.5, out);
+    tone('sine', 880, 1760, 0.25, 0.5, out);
+    noise(0.3, 0.45, 'highpass', 3000, 6000, out);
+  }, { duck: [0.6, 0.4] }),
+  dive: effect('dive', (out) => { tone('sine', 1500, 260, 0.9, 0.22, out); tone('square', 750, 130, 0.9, 0.03, out); }, { place: 'follow', length: 1 }),
+  whoosh: effect('whoosh', (out, dur = 2) => noise(dur, 0.8, 'bandpass', 500, 2400, out, dur * 0.4), { place: 'follow' }),
+  pickup: effect('pickup', (out) => { arpeggio([660, 880, 1100, 1320], 0.06, 'square', 0.15, out); arpeggio([330, 440, 550, 660], 0.06, 'sine', 0.25, out); }, { duck: [0.7, 0.4] }),
+  wave: effect('wave', (out) => arpeggio([330, 440, 554, 660, 880], 0.09, 'triangle', 0.35, out), { duck: [0.6, 0.8] }),
+  bonus: effect('bonus', (out) => arpeggio([523, 659, 784, 1046, 784, 1046, 1318], 0.1, 'square', 0.16, out), { duck: [0.5, 1] }),
+  extraLife: effect('extraLife', (out) => arpeggio([523, 659, 784, 1046, 1318, 1568, 2093], 0.07, 'square', 0.17, out), { duck: [0.5, 1] }),
+  blip: effect('blip', (out) => tone('square', 660, 660, 0.06, 0.1, out)),
 };
 
 const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
@@ -135,6 +278,12 @@ export function updateAudio(head) {
   } else {
     L.setPosition(p.x, p.y, p.z);
     L.setOrientation(fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
+  }
+  if (laserLoop && ctx.currentTime > laserLoop.until) { // the beam stopped: fade the hum out
+    const { src, g } = laserLoop;
+    g.gain.setTargetAtTime(0, ctx.currentTime, 0.03);
+    src.stop(ctx.currentTime + 0.15);
+    laserLoop = null;
   }
   for (const f of followers) {
     const pos = ctx.currentTime < f.end ? f.get() : null;

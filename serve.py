@@ -8,7 +8,8 @@ Listens on the LAN. Paths with a dot-segment (.certs, .git, ...) are never serve
 is /rootCA.pem, the public mkcert CA certificate, which the headset installs to trust the https cert.
 
 /music/tracks.json lists the audio files in music/level, music/boss and music/menu at the moment it's
-requested, so tracks dropped into those folders are picked up on the next page load. Byte-range requests
+requested, so tracks dropped into those folders are picked up on the next page load. It also lists sfx/,
+whose files replace the game's synthesized sound effects. Byte-range requests
 are supported, which Safari's audio player uses.
 """
 import functools
@@ -38,6 +39,9 @@ def track_manifest():
         folder = os.path.join(MUSIC, cat)
         names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
         out[cat] = [f"music/{cat}/{urllib.parse.quote(n)}" for n in names if n.lower().endswith(AUDIO_EXT) and not n.startswith(".")]
+    folder = os.path.join(ROOT, "sfx")
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    out["sfx"] = [f"sfx/{urllib.parse.quote(n)}" for n in names if n.lower().endswith(AUDIO_EXT) and not n.startswith(".")]
     return json.dumps(out).encode()
 
 

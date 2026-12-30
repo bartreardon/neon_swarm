@@ -275,7 +275,7 @@ export function createBoss(api) {
       if (B.dieT > 2.5) {
         fx.explode(B.u, B.v, B.h + 0.1, 0xffffff, 150, 2.6);
         fx.explode(B.u, B.v, B.h + 0.1, ACCENT, 120, 2);
-        sfx.death(api.worldOf(B));
+        sfx.bossDeath(api.worldOf(B));
         sfx.explode(api.worldOf(B), true);
         api.bigBoom();
         api.jolt(1);

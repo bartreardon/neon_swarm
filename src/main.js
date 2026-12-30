@@ -46,7 +46,7 @@ function headLocal() { // the player's head in playfield coordinates (u, h, v)
 // music: the tracks in music/ if there are any, otherwise the generated synthwave (music.js)
 const tracks = await loadTrackList();
 const music = tracks.length ? createTrackPlayer(tracks) : createMusic();
-const game = createGame({ field, root: playfield.group, input, headLocal, onBigBoom: () => music.duck() });
+const game = createGame({ field, root: playfield.group, input, headLocal, onBigBoom: () => {} }); // the music ducks under big explosions in audio.js
 
 // --- ?ships: every model, enlarged, floating in front of you ----------------------------------------
 const gallery = opts.gallery ? createGallery() : null;
