@@ -20,7 +20,17 @@ export function createView({ renderer, scene, camera, playfield, field }) {
   const mode = () => (renderer.xr.isPresenting ? 'vr' : 'desktop');
   const save = () => localStorage.setItem(KEY, JSON.stringify(prof));
 
-  renderer.xr.addEventListener('sessionstart', () => { recenterPending = true; });
+  // Place the playfield from a properly tracked head pose. The first poses of a session can come before
+  // tracking has settled (visionOS has put the playfield behind the player that way), so wait a moment
+  // and skip poses marked as estimated. If the headset later moves its origin (a 'reset' event, e.g.
+  // after tracking was lost), place it again.
+  let settle = 0;
+  renderer.xr.addEventListener('sessionstart', () => {
+    recenterPending = true;
+    settle = 0.4;
+    const space = renderer.xr.getReferenceSpace();
+    space?.addEventListener?.('reset', () => { recenterPending = true; settle = 0.2; });
+  });
   renderer.xr.addEventListener('sessionend', () => {
     stage.position.set(0, 0, 0);
     stage.rotation.set(0, 0, 0);
@@ -45,7 +55,8 @@ export function createView({ renderer, scene, camera, playfield, field }) {
           const { position: p, orientation: o } = pose.transform;
           head.position.set(p.x, p.y, p.z);
           head.quaternion.set(o.x, o.y, o.z, o.w);
-          if (recenterPending) {
+          settle -= 1 / 90;
+          if (recenterPending && settle <= 0 && (!pose.emulatedPosition || settle < -1.5)) { // after 2 s, take what we have
             recenterPending = false;
             eyeY = p.y;
             f.set(0, 0, -1).applyQuaternion(q.set(o.x, o.y, o.z, o.w));

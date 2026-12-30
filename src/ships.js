@@ -170,6 +170,7 @@ export function buildPlayer() {
 
 // --- power-ups -----------------------------------------------------------------------------------------
 // Upright icons (y is up out of the playfield) that sit inside a spinning ring under a light beam.
+const METAL_ICON = 0x8890a8;
 export const POWER_ICONS = {
   // two bullets side by side
   double: () => merge(pair((s) => [
@@ -196,6 +197,16 @@ export const POWER_ICONS = {
     g.deleteAttribute('uv');
     return merge([part(g, 0xffd23a), part(new THREE.SphereGeometry(0.011, 8, 6), WHITE, { s: [1, 1, 1.6] })]);
   },
+  // two stacked chevrons: rapid fire
+  rapid: () => merge([0, 0.024].flatMap((y) => pair((s) => part(new THREE.BoxGeometry(0.007, 0.03, 0.009), y ? WHITE : 0xa070ff,
+    { p: [s * 0.01, y - 0.014, 0], r: [0, 0, s * 50 * RAD] })))),
+  // a slim glowing rod rising out of an emitter ring: laser
+  laser: () => merge([
+    part(new THREE.CapsuleGeometry(0.006, 0.05, 3, 8), 0xff3ca0, { p: [0, 0.008, 0] }),
+    part(new THREE.CylinderGeometry(0.003, 0.003, 0.064, 6), WHITE, { p: [0, 0.008, 0] }),
+    part(new THREE.TorusGeometry(0.016, 0.005, 6, 16), 0xff3ca0, { p: [0, -0.024, 0], r: [Math.PI / 2, 0, 0] }),
+    part(new THREE.CylinderGeometry(0.012, 0.016, 0.01, 12), METAL_ICON, { p: [0, -0.028, 0] }),
+  ]),
   // a hexagonal shield plate with a bright core
   shield: () => merge([
     part(new THREE.CylinderGeometry(0.034, 0.034, 0.01, 6), 0x60ff90, { r: [Math.PI / 2, 0, Math.PI / 6] }),

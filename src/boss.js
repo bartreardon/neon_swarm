@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { part, pair, merge, shipMaterial, RAD, NOSE } from './ships.js';
 
 // The boss: a dreadnought with two weapon pods on pylons and a glowing core caged in four armour plates.
-// Fight: destroy both pods (they fire aimed fans) to expose the core; the core's plates blow off as it takes
+// Fight: destroy both pods (they fire aimed fans, and spinning red target markers show they're the way in)
+// to bring down the blue shield around the core, which until then turns every shot away; the core's plates blow off as it takes
 // damage; it fires sweeping bursts, launches drone minions and swoops forward. Damage shows progressively:
 // wrecked pods leave burning stumps, the hull reddens, sparks increase. Built facing +z (towards the player).
 
@@ -15,6 +16,10 @@ const PLATES = [ // [box size, position]: front, left, right, top of the cage ar
   [[0.11, 0.012, 0.11], [0, 0.092, 0.1]],
 ];
 const PLATE_ORDER = [3, 0, 1, 2]; // which plate goes first as the core is damaged
+const SHIELD = 0x3cc8ff, TARGET = 0xff3040;
+const glowMat = (color, opacity, extra = {}) => new THREE.MeshBasicMaterial({
+  color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, ...extra,
+});
 
 export function buildBossModel() {
   const group = new THREE.Group();
@@ -50,8 +55,30 @@ export function buildBossModel() {
     return m;
   });
 
-  group.add(hull, core, ...pods, ...plates);
-  return { group, hull, core, pods, plates };
+  // the core's shield, while the pods are alive: a faint bubble with a hex-like wire shell
+  const shield = new THREE.Group();
+  shield.add(
+    new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 2), glowMat(SHIELD, 0.1)),
+    new THREE.Mesh(new THREE.IcosahedronGeometry(0.102, 1), glowMat(SHIELD, 0.35, { wireframe: true })),
+  );
+  shield.position.set(...CORE_POS);
+
+  // target markers: four arcs circling each pod, lying flat so they read from above
+  const arcs = new THREE.RingGeometry(0.095, 0.115, 6, 1, 0, Math.PI / 3);
+  const markers = pods.map((pod) => {
+    const marker = new THREE.Group();
+    for (let k = 0; k < 4; k++) {
+      const arc = new THREE.Mesh(arcs, glowMat(TARGET, 0.7, { side: THREE.DoubleSide }));
+      arc.rotation.set(-Math.PI / 2, 0, (k * Math.PI) / 2);
+      marker.add(arc);
+    }
+    marker.visible = false;
+    pod.add(marker);
+    return marker;
+  });
+
+  group.add(hull, core, ...pods, ...plates, shield);
+  return { group, hull, core, pods, plates, shield, markers };
 }
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -69,10 +96,10 @@ export function createBoss(api) {
   const B = {
     u: 0, v: L + 1, h: 1.5, t: 0, ft: 0, state: 'enter', pods: [podHp, podHp], core: coreHp,
     flash: new Map(), fireT: 2, burstT: 3, aimT: 1.5, minionT: 6, swoopT: -1, nextSwoop: 10, burstOffset: 0,
-    dieT: 0, boomT: 0, bank: 0, lastU: 0, done: false,
+    dieT: 0, boomT: 0, bank: 0, lastU: 0, done: false, shieldFlash: 0, deflects: 0, hintT: 0,
   };
   const debris = [];
-  const tint = new THREE.Color(), tmp = new THREE.Vector3();
+  const tint = new THREE.Color(), podTint = new THREE.Color(), tmp = new THREE.Vector3();
   const qTravel = new THREE.Quaternion(), qIdentity = new THREE.Quaternion(), helper = new THREE.Object3D();
 
   const head = api.headLocal();
@@ -107,7 +134,13 @@ export function createBoss(api) {
     api.jolt(0.6);
     api.addScore(500 * num);
     api.dropPower(Math.random() < 0.5 ? 'double' : 'spread', p.u, p.v);
-    if (!podsAlive()) api.banner('CORE EXPOSED', 2);
+    if (!podsAlive()) { // the shield goes down
+      const c = corePos();
+      M.shield.visible = false;
+      fx.explode(c.u, c.v, c.h + 0.05, SHIELD, 70, 1.2);
+      sfx.shieldHit(api.worldOf(c));
+      api.banner('SHIELD DOWN  HIT THE CORE', 2.5);
+    }
   }
 
   function detachPlate() {
@@ -129,6 +162,13 @@ export function createBoss(api) {
 
   function hitFlash(mesh) { B.flash.set(mesh, 0.1); }
 
+  // does a point touch the boss? (the same shapes hit() uses; laser beams stop there)
+  function touches(s) {
+    if (B.state !== 'fight') return false;
+    return [0, 1].some((i) => B.pods[i] > 0 && dist(s, podPos(i)) < 0.1) || dist(s, corePos()) < 0.1
+      || dist(s, { u: B.u, v: B.v + 0.05 }) < 0.17;
+  }
+
   // a shot that touches the boss is absorbed (returns true); damage depends on what it hits
   function hit(s) {
     if (B.state !== 'fight') return false;
@@ -143,9 +183,12 @@ export function createBoss(api) {
     }
     const c = corePos();
     if (dist(s, c) < 0.1) {
-      if (podsAlive()) { // still shielded: sparks off the armour
-        fx.explode(s.u, s.v, c.h + 0.05, 0xffffff, 4, 0.3);
-        sfx.clank(api.worldOf(c));
+      if (podsAlive()) { // shielded: the shot bounces off, doing nothing
+        fx.explode(s.u, s.v, c.h + 0.05, SHIELD, 5, 0.35);
+        sfx.deflect(api.worldOf(c));
+        B.shieldFlash = 0.25;
+        // keep hitting the shield and you're told why it isn't working
+        if (++B.deflects >= 8 && B.hintT <= 0) { api.banner('SHIELDED  SHOOT THE PODS', 2); B.hintT = 8; B.deflects = 0; }
         return true;
       }
       hitFlash(M.core);
@@ -157,9 +200,8 @@ export function createBoss(api) {
       else sfx.clank(api.worldOf(c));
       return true;
     }
-    if (dist(s, { u: B.u, v: B.v + 0.05 }) < 0.17) { // the hull soaks up stray shots
-      fx.explode(s.u, s.v, B.h + 0.05, 0xffffff, 3, 0.3);
-      hitFlash(M.hull);
+    if (dist(s, { u: B.u, v: B.v + 0.05 }) < 0.17) { // the hull soaks up stray shots, harmlessly
+      fx.explode(s.u, s.v, B.h + 0.05, 0x888899, 3, 0.25);
       return true;
     }
     return false;
@@ -177,7 +219,7 @@ export function createBoss(api) {
       helper.lookAt(ahead.x, ahead.y, -ahead.z);
       qTravel.copy(helper.quaternion);
       M.group.quaternion.slerpQuaternions(qTravel, qIdentity, smooth(Math.max(0, (k - 0.65) / 0.35)));
-      if (k >= 1) { B.state = 'fight'; B.ft = 0; }
+      if (k >= 1) { B.state = 'fight'; B.ft = 0; api.banner('DESTROY THE PODS', 2.5); }
     } else if (B.state === 'fight') {
       B.ft += dt;
       const coreOnly = !podsAlive();
@@ -249,8 +291,11 @@ export function createBoss(api) {
     tint.copy(WHITE).lerp(SCORCHED, damage * 0.85);
     for (const mesh of [M.hull, ...M.pods, ...M.plates]) {
       const f = B.flash.get(mesh) ?? 0;
-      mesh.material.color.copy(tint);
-      mesh.material.emissive.copy(tint);
+      const pod = M.pods.indexOf(mesh);
+      // each pod also scorches with its own damage, so you can see it's working
+      const t = pod < 0 ? tint : podTint.copy(WHITE).lerp(SCORCHED, Math.max(damage * 0.85, 1 - B.pods[pod] / podHp));
+      mesh.material.color.copy(t);
+      mesh.material.emissive.copy(t);
       mesh.material.emissiveIntensity = (mesh === M.hull ? 0.5 : 0.45) + f * 6;
       if (f > 0) B.flash.set(mesh, f - dt);
     }
@@ -259,6 +304,18 @@ export function createBoss(api) {
     if (coreFlash > 0) B.flash.set(M.core, coreFlash - dt);
     M.core.material.emissiveIntensity = (exposed ? 0.9 : 0.25) + coreFlash * 6;
     M.core.scale.setScalar(1 + Math.sin(B.t * (4 + 10 * damage)) * 0.08);
+    // shield shimmer, bright when a shot bounces off; target markers spin while the pods are the target
+    B.hintT -= dt;
+    B.shieldFlash = Math.max(0, B.shieldFlash - dt);
+    const [fill, wire] = M.shield.children;
+    fill.material.opacity = 0.08 + Math.sin(B.t * 3) * 0.03 + B.shieldFlash * 1.2;
+    wire.material.opacity = 0.3 + B.shieldFlash * 2;
+    M.shield.rotation.y = B.t * 0.6;
+    M.markers.forEach((marker, i) => {
+      marker.visible = B.state === 'fight' && B.pods[i] > 0;
+      marker.rotation.y = B.t * 2;
+      marker.children.forEach((arc) => { arc.material.opacity = 0.45 + Math.sin(B.t * 8) * 0.25; });
+    });
 
     if (B.state !== 'gone') {
       M.group.position.set(B.u + (B.state === 'dying' ? rand(-0.012, 0.012) : 0), B.h, -B.v); // shudders as it dies
@@ -289,6 +346,7 @@ export function createBoss(api) {
   return {
     update,
     hit,
+    touches,
     get done() { return B.done; },
     get fighting() { return B.state === 'fight'; },
     get hpFrac() { return (B.pods[0] + B.pods[1] + B.core) / maxHp; },

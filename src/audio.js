@@ -107,6 +107,10 @@ export const sfx = {
   dive: live((get) => tone('sine', 1500, 260, 0.9, 0.12, follow(get, 1))),
   whoosh: live((get, dur = 2) => noise(dur, 0.5, 'bandpass', 500, 2400, follow(get, dur + 0.2), dur * 0.4)),
   shieldHit: live((pos) => { const out = output(pos); tone('sine', 880, 1760, 0.25, 0.3, out); noise(0.3, 0.3, 'highpass', 3000, 6000, out); }),
+  // laser hum, retriggered every 0.1 s while the beam is on
+  laser: live((pos) => { const out = output(pos); tone('sawtooth', 190, 170, 0.12, 0.035, out); tone('square', 1900, 1700, 0.1, 0.012, out); }),
+  // a shot bouncing off the boss's core shield: a short glassy ping, not the clank of a hit
+  deflect: live((pos) => { const out = output(pos); tone('triangle', 2200, 1500, 0.07, 0.12, out); noise(0.05, 0.08, 'highpass', 5000, 7000, out); }),
   pickup: live(() => arpeggio([660, 880, 1100, 1320], 0.06, 'square', 0.08)),
   wave: live(() => arpeggio([330, 440, 554, 660, 880], 0.09, 'triangle', 0.2)),
   bonus: live(() => arpeggio([523, 659, 784, 1046, 784, 1046, 1318], 0.1, 'square', 0.09)),

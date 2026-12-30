@@ -18,7 +18,15 @@ const POWERS = {
   spread: { color: 0xff8c2e, label: 'SPREAD SHOT', time: 10 },
   shield: { color: 0x60ff90, label: 'SHIELD', time: 0 },
   star: { color: 0xffd23a, label: 'INVINCIBLE', time: 10 },
+  // modifiers: they work on top of whatever weapon you have (single, double or spread), and only drop
+  // once you've killed enough enemies without losing a life
+  rapid: { color: 0xa070ff, label: 'RAPID FIRE', time: 12 },
+  laser: { color: 0xff3ca0, label: 'LASER', time: 8 },
 };
+const STATUS = { double: 'DOUBLE', spread: 'SPREAD', rapid: 'RAPID', laser: 'LASER' };
+const RAPID_AT = 25, LASER_AT = 50; // kill streaks (without losing a life) that unlock them
+const MAX_MOD_TIME = 30;
+const LASER_TICK = 0.14; // seconds between laser hits on anything in the beam (halved by rapid fire)
 const DROPS = ['double', 'double', 'double', 'spread', 'spread', 'spread', 'shield', 'shield', 'star']; // star is rarest
 const MAX_WEAPON_TIME = 40, MAX_STAR_TIME = 20;
 const FIRST_LIFE_AT = 20000, LIFE_EVERY = 50000, MAX_LIVES = 6;
@@ -76,7 +84,11 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     visuals[key] = instanced(SHIPS[key].build(), enemyMat, 48);
     visuals[key].setColorAt(0, WHITE); // create the per-instance tint buffer before the first render
   }
-  const shotMesh = instanced(new THREE.BoxGeometry(0.014, 0.014, 0.09), additive(0xd8ffff), 24);
+  const shotMesh = instanced(new THREE.BoxGeometry(0.014, 0.014, 0.09), additive(0xd8ffff), 40);
+  // laser beams: a bright core inside a soft wide glow, both unit length along z, stretched to fit
+  const beamCore = instanced(new THREE.BoxGeometry(0.01, 0.01, 1).translate(0, 0, -0.5), additive(0xffd8f0), 3);
+  const beamGlow = instanced(new THREE.BoxGeometry(0.045, 0.02, 1).translate(0, 0, -0.5), additive(0x80204f), 3);
+  let beams = [];
   const bombMesh = instanced(new THREE.OctahedronGeometry(0.024), additive(0xff4a3a), 64);
   // power-ups: an icon inside a spinning ring, with a pulsing marker flat on the playfield beneath it
   const iconMat = shipMaterial(0.8);
@@ -95,7 +107,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     time: 0, cooldown: 0, respawn: 0, invuln: 0, diveTimer: 2, fireTimer: 3, nextWave: 0, waveDone: false,
     banner: 0, bannerText: '', lock: 0, muzzle: 0, star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT, jolt: 0, warp: 0, sway: 0,
     bonus: false, bonusHits: 0, bonusTotal: 0,
-    power: null, powerTime: 0, shield: false,
+    power: null, powerTime: 0, shield: false, rapid: 0, laser: 0, streak: 0, beamTick: 0, beamSfx: 0,
     stress: 0, emitAcc: 0, boardKey: '',
   };
   let D = difficulty(1);
@@ -256,7 +268,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     const skipped = opts.startWave - 1; // waves skipped with ?wave=; difficulty counts only the normal ones
     const normals = Array.from({ length: skipped }, (_, i) => waveKind(i + 1)).filter((k) => k === 'normal').length;
     Object.assign(S, { mode: 'playing', score: 0, lives: 3, wave: skipped, normalCount: normals, invuln: 2, power: null, shield: false,
-      star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT });
+      rapid: 0, laser: 0, streak: 0, star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT });
     Object.assign(player, { u: 0, alive: true });
     shots = []; bombs = []; powers = [];
     startWave();
@@ -274,8 +286,15 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     if (e.key === 'S') {
       for (const dir of [-1, 1]) startDive(makeEnemy('m', { u: e.u, v: e.v, h: e.h }), 'mini', dir);
     }
-    if (!S.bonus && (big || Math.random() < 0.07)) {
-      powers.push({ kind: pick(DROPS), u: e.u, v: e.v, h: 0.06 });
+    // kill streak: reaching a mark drops its power-up there and then; past it, it's in the random drops too
+    S.streak++;
+    const unlocked = S.streak === RAPID_AT ? 'rapid' : S.streak === LASER_AT ? 'laser' : null;
+    if (unlocked) {
+      powers.push({ kind: unlocked, u: e.u, v: e.v, h: 0.06 });
+      banner(`${S.streak} KILL STREAK  ${POWERS[unlocked].label}`, 2);
+    } else if (!S.bonus && (big || Math.random() < 0.07)) {
+      const pool = [...DROPS, ...(S.streak >= RAPID_AT ? ['rapid', 'rapid'] : []), ...(S.streak >= LASER_AT ? ['laser'] : [])];
+      powers.push({ kind: pick(pool), u: e.u, v: e.v, h: 0.06 });
     }
   }
 
@@ -304,7 +323,9 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     S.jolt = 1;
     player.alive = false;
     bombs = [];
+    beams = [];
     S.power = null;
+    S.rapid = S.laser = S.streak = 0;
     S.lives--;
     if (S.lives > 0) {
       S.respawn = 1.6;
@@ -337,13 +358,26 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       player.steer = move / dt / 1.5;
       S.cooldown -= dt;
       const pattern = SHOT_PATTERNS[S.power ?? 'none'];
-      if (input.fire && S.cooldown <= 0 && shots.length + pattern.length <= 5 * pattern.length) {
+      const rate = S.rapid > 0 ? 0.5 : 1;
+      beams = [];
+      if (S.laser > 0) { // a beam from each barrel for as long as fire is held
+        if (input.fire) {
+          for (const [du, vu] of pattern) {
+            const n = Math.hypot(vu, 4.5);
+            beams.push({ u: player.u + du, v: player.v + (du ? 0.05 : 0.13), du: vu / n, dv: 4.5 / n, len: 0, end: null });
+          }
+          S.muzzle = 0.05;
+          if ((S.beamSfx -= dt) <= 0) { sfx.laser(worldOf(player)); S.beamSfx = 0.1; }
+        }
+      } else if (input.fire && S.cooldown <= 0 && shots.length + pattern.length <= (S.rapid > 0 ? 10 : 5) * pattern.length) {
         for (const [du, vu] of pattern) shots.push({ u: player.u + du, v: player.v + (du ? 0.05 : 0.13), vu });
-        S.cooldown = 0.16;
+        S.cooldown = 0.16 * rate;
         S.muzzle = 0.05;
         sfx.shoot(worldOf(player));
       }
-    }
+    } else beams = [];
+    S.rapid = Math.max(0, S.rapid - dt);
+    S.laser = Math.max(0, S.laser - dt);
     if (S.power && (S.powerTime -= dt) <= 0) S.power = null;
     S.star = Math.max(0, S.star - dt);
     player.bank = lerp(player.bank, playing && player.alive ? -clamp(player.steer ?? 0, -1, 1) * 0.5 : 0, Math.min(1, dt * 10));
@@ -402,12 +436,35 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       }
     }
     shots = shots.filter((s) => !s.dead);
+
+    // laser beams reach the far end, or stop at the boss; everything else in them is hit every tick
+    const tickNow = beams.length && (S.beamTick -= dt) <= 0;
+    if (tickNow) S.beamTick = LASER_TICK * (S.rapid > 0 ? 0.5 : 1);
+    for (const b of beams) {
+      b.len = (L + 0.3 - b.v) / b.dv;
+      if (boss) {
+        for (let d = 0; d < b.len; d += 0.025) {
+          const p = { u: b.u + b.du * d, v: b.v + b.dv * d };
+          if (boss.touches(p)) { b.len = d; b.end = p; break; }
+        }
+      }
+      if (!tickNow) continue;
+      if (b.end) boss.hit(b.end);
+      for (const e of enemies) {
+        if (!e.alive || !hittable(e)) continue;
+        const du = e.u - b.u, dv = e.v - b.v, along = du * b.du + dv * b.dv;
+        if (along < 0 || along > b.len + 0.05 || Math.abs(du * b.dv - dv * b.du) > (e.key === 'F' ? 0.1 : 0.075)) continue;
+        if (--e.hp > 0) { e.flash = 0.12; sfx.clank(worldOf(e)); } else kill(e);
+      }
+    }
+
     if (player.alive && playing) {
       powers = powers.filter((p) => {
         if (!near(p, player, 0.14)) return p.v > -0.2;
         // weapons stack: a pickup adds its time (switching weapon keeps the time you had)
         if (p.kind === 'shield') S.shield = true;
         else if (p.kind === 'star') S.star = Math.min(MAX_STAR_TIME, S.star + POWERS.star.time);
+        else if (p.kind === 'rapid' || p.kind === 'laser') S[p.kind] = Math.min(MAX_MOD_TIME, S[p.kind] + POWERS[p.kind].time);
         else { S.powerTime = Math.min(MAX_WEAPON_TIME, (S.power ? S.powerTime : 0) + POWERS[p.kind].time); S.power = p.kind; }
         banner(POWERS[p.kind].label, 1.5);
         fx.explode(p.u, p.v, 0.07, POWERS[p.kind].color, 40, 0.8);
@@ -547,6 +604,22 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     }
     shots.forEach((s, i) => { put(shotMesh, i, s.u, 0.05, s.v, 0, Math.atan2(-s.vu, 4.5)); fx.glowSmall(s.u, 0.05, s.v, 0x9ff6ff, 0.7); });
     shotMesh.count = shots.length;
+    beams.forEach((b, i) => {
+      const flicker = 1 + Math.sin(t * 90 + i) * 0.25;
+      dummy.position.set(b.u, 0.05, -b.v);
+      dummy.rotation.set(0, Math.atan2(-b.du, b.dv), 0);
+      dummy.scale.set(flicker, flicker, Math.max(0.01, b.len));
+      dummy.updateMatrix();
+      beamCore.setMatrixAt(i, dummy.matrix);
+      dummy.scale.set(flicker * 1.4, 1, Math.max(0.01, b.len));
+      dummy.updateMatrix();
+      beamGlow.setMatrixAt(i, dummy.matrix);
+      for (let d = 0.3; d < b.len; d += 0.35) fx.glowSmall(b.u + b.du * d, 0.05, b.v + b.dv * d, POWERS.laser.color, 0.5);
+      const eu = b.u + b.du * b.len, ev = b.v + b.dv * b.len; // where it hits
+      fx.glowBig(eu, 0.06, ev, POWERS.laser.color, 0.6);
+      if (b.end && Math.random() < 0.5) fx.spark(eu, ev, 0.08, 0xffd8f0);
+    });
+    beamCore.count = beamGlow.count = beams.length;
     bombs.forEach((b, i) => { put(bombMesh, i, b.u, b.h, b.v, t * 5, t * 3); fx.glowSmall(b.u, b.h, b.v, 0xff4a3a, 0.9); });
     bombMesh.count = bombs.length;
     for (const m of Object.values(powerIcons)) m.count = 0;
@@ -563,7 +636,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     });
     ringMesh.count = markMesh.count = powers.length;
     const tinted = [...Object.values(visuals), ringMesh, markMesh];
-    for (const m of [...tinted, ...Object.values(powerIcons), shotMesh, bombMesh]) m.instanceMatrix.needsUpdate = true;
+    for (const m of [...tinted, ...Object.values(powerIcons), shotMesh, bombMesh, beamCore, beamGlow]) m.instanceMatrix.needsUpdate = true;
     for (const m of tinted) m.instanceColor.needsUpdate = true;
     fx.sync(t);
   }
@@ -583,7 +656,11 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     const status = S.mode !== 'playing' ? [['MENU / ESC: OPTIONS', '#9f9']] : [
       S.star > 0 && [`INVINCIBLE ${Math.ceil(S.star)}`, '#ffd23a'],
       S.shield && ['SHIELD', '#60ff90'],
-      S.power && [`${POWERS[S.power].label} ${Math.ceil(S.powerTime)}`, S.power === 'spread' ? '#ff8c2e' : '#40e0ff'],
+      S.power && [`${STATUS[S.power]} ${Math.ceil(S.powerTime)}`, S.power === 'spread' ? '#ff8c2e' : '#40e0ff'],
+      S.rapid > 0 && [`RAPID ${Math.ceil(S.rapid)}`, '#a070ff'],
+      S.laser > 0 && [`LASER ${Math.ceil(S.laser)}`, '#ff3ca0'],
+      // the kill streak, and how far to the next unlock
+      S.streak >= 10 && [S.streak < LASER_AT ? `STREAK ${S.streak}/${S.streak < RAPID_AT ? RAPID_AT : LASER_AT}` : `STREAK ${S.streak}`, '#9fdfff'],
     ].filter(Boolean);
     const bossBar = boss && !boss.done && !msg ? Math.ceil(boss.hpFrac * 60) : -1;
     const key = `${S.score}|${S.hi}|${S.wave}|${S.lives}|${msg}|${status.map((x) => x[0]).join()}|${bossBar}`;
@@ -604,8 +681,14 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     });
     c.textAlign = 'left'; c.fillStyle = '#4af'; fitText(c, '▲ '.repeat(Math.max(0, S.lives)).trim(), 44, 124, 34, 260);
     c.textAlign = 'right';
+    // status items right-aligned after the lives, shrunk together if they'd run into them
+    c.font = 'bold 28px ui-monospace, Menlo, monospace';
+    const widths = status.map(([text]) => c.measureText(text).width);
+    const room = 980 - 330, want = widths.reduce((a, w) => a + w, 0) + 24 * Math.max(0, status.length - 1);
+    const size = want > room ? Math.floor(28 * room / want) : 28;
+    c.font = `bold ${size}px ui-monospace, Menlo, monospace`;
     let x = 980;
-    for (const [text, colour] of status.reverse()) { c.fillStyle = colour; fitText(c, text, x, 128, 28, 300); x -= c.measureText(text).width + 28; }
+    for (const [text, colour] of status.reverse()) { c.fillStyle = colour; c.fillText(text, x, 128 + (28 - size) / 2); x -= c.measureText(text).width + 24 * (size / 28); }
     c.textAlign = 'center'; c.fillStyle = '#ff6af0';
     fitText(c, msg, 512, 182, 46, 940);
     if (bossBar >= 0) { // boss health
@@ -643,7 +726,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       return { scene, bpm, diving: enemies.some((e) => e.alive && diving(e)) };
     },
     get state() { // read-only snapshot, for debugging and tests
-      return { mode: S.mode, wave: S.wave, score: S.score, lives: S.lives, bonus: S.bonus, boss: boss ? (boss.done ? 'done' : boss.fighting ? 'fight' : 'other') : null, bossHp: boss?.hpFrac, power: S.power, powerTime: S.powerTime, shield: S.shield, star: S.star,
+      return { mode: S.mode, wave: S.wave, score: S.score, lives: S.lives, bonus: S.bonus, boss: boss ? (boss.done ? 'done' : boss.fighting ? 'fight' : 'other') : null, bossHp: boss?.hpFrac, power: S.power, powerTime: S.powerTime, shield: S.shield, star: S.star, rapid: S.rapid, laser: S.laser, streak: S.streak, beams: beams.length,
         enemies: enemies.length, states: enemies.map((e) => e.state + (e.path?.diving ? '*' : '')).join(','), banner: S.banner > 0 ? S.bannerText : '' };
     },
     get counts() { return `enemies ${enemies.filter(visible).length}  particles ${fx.particleCount}  decor ${decorMesh.count}`; },

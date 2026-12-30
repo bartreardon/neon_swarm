@@ -17,7 +17,9 @@ const ENTRIES = [
   ['spread', 'Spread shot', '10 s', 'Three-way shot. Pickups stack, up to 40 s.'],
   ['shield', 'Shield', '1 hit', 'Absorbs one hit.'],
   ['star', 'Invincible', '10 s', 'Bombs fizzle and divers that hit you are destroyed.'],
-  ['boss', 'Boss', '5000 x n', 'Every 5th wave. Destroy both pods to expose the core.'],
+  ['rapid', 'Rapid fire', '12 s', `Twice the fire rate, any weapon. Drops after a 25 kill streak.`],
+  ['laser', 'Laser', '8 s', `Piercing beams from every barrel. Drops after a 50 kill streak.`],
+  ['boss', 'Boss', '5000 x n', 'Every 5th wave. The core is shielded until both pods are destroyed.'],
 ];
 
 function build(key) {
@@ -51,8 +53,9 @@ export function createGallery() {
     tag.position.set(x, y - 0.2, 0);
     group.add(tag);
   };
-  [ENTRIES.slice(0, 6), ENTRIES.slice(6, 11)].forEach((row, r) => row.forEach((e, i) => place(e, (i - (row.length - 1) / 2) * 0.34, -r * 0.42, 2.2)));
-  place(ENTRIES[11], 0, -0.95, 1.6);
+  const bossAt = ENTRIES.findIndex(([key]) => key === 'boss');
+  [ENTRIES.slice(0, 6), ENTRIES.slice(6, bossAt)].forEach((row, r) => row.forEach((e, i) => place(e, (i - (row.length - 1) / 2) * 0.3, -r * 0.42, 2.2)));
+  place(ENTRIES[bossAt], 0, -0.95, 1.6);
   return {
     group,
     update(time) { models.forEach((m, i) => m.rotation.set(0.35, time / 1500 + i * 0.7, 0)); },
