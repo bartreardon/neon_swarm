@@ -48,6 +48,20 @@ Desktop and VR save their playfield layouts separately. The VR layout is relativ
 
 URL options: `?wave=4` starts at wave 4 (every 4th wave is a bonus stage), `?god=1` makes you invincible, `?ships` shows the enemy designs up close, plus `width`, `length`, `eyeh` (desktop eye height), `eye` (bench pixels per eye) and `fbscale` (XR framebuffer scale).
 
+## Power-ups and scoring
+
+| Pickup | Effect |
+|---|---|
+| Double shot (cyan) | Two parallel shots, 12 s |
+| Spread shot (orange) | Three-way shot, 10 s |
+| Shield (green) | Absorbs one hit |
+| Invincible (gold star, rare) | 5 s: bombs fizzle and divers that hit you are destroyed |
+
+- Weapon pickups stack: each adds its time, up to 40 s. Picking up the other weapon switches to it and keeps the time you had. Stars stack up to 15 s.
+- A **flawless** wave (cleared without being hit, shield hits included) is worth 500 × the wave count, plus 5 s of invincibility when the next wave starts attacking.
+- A **perfect** bonus stage (all 40 hit) is worth 10,000 and an extra life.
+- Extra lives also come at 20,000 points and then every 50,000. You can hold up to 6.
+
 ## Performance testing
 
 - Browsers cap frame rate at the display refresh rate. Use the **work ms** lines, not fps. The target is 100 fps, which means a 10 ms budget.

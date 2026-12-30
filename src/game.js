@@ -14,9 +14,14 @@ import {
 const HIT_HEIGHT = 0.35;
 const POWERS = {
   double: { color: 0x40e0ff, label: 'DOUBLE SHOT', time: 12 },
-  spread: { color: 0xfff040, label: 'SPREAD SHOT', time: 10 },
+  spread: { color: 0xff8c2e, label: 'SPREAD SHOT', time: 10 },
   shield: { color: 0x60ff90, label: 'SHIELD', time: 0 },
+  star: { color: 0xffd23a, label: 'INVINCIBLE', time: 5 },
 };
+const DROPS = ['double', 'double', 'double', 'spread', 'spread', 'spread', 'shield', 'shield', 'star']; // star is rarest
+const MAX_WEAPON_TIME = 40, MAX_STAR_TIME = 15;
+const FIRST_LIFE_AT = 20000, LIFE_EVERY = 50000, MAX_LIVES = 6;
+const FLAWLESS_STAR = 5; // seconds of invincibility when the next wave's attacks begin
 const SHOT_PATTERNS = { none: [[0, 0]], double: [[-0.045, 0], [0.045, 0]], spread: [[-0.05, -0.55], [0, 0], [0.05, 0.55]] };
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -57,7 +62,11 @@ export function createGame({ field, root, input, headLocal }) {
   const shieldBall = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12, 2), new THREE.MeshBasicMaterial({
     color: 0x60ff90, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false,
   }));
-  ship.add(shieldBall);
+  // invincible: a brighter gold shell, a little larger than the shield
+  const starBall = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 2), new THREE.MeshBasicMaterial({
+    color: 0xffd23a, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  ship.add(shieldBall, starBall);
   root.add(ship);
 
   const visuals = {};
@@ -83,7 +92,7 @@ export function createGame({ field, root, input, headLocal }) {
   const S = {
     mode: 'title', score: 0, hi: +localStorage.getItem('neonSwarmHi') || 0, lives: 3, wave: 0, normalCount: 0,
     time: 0, cooldown: 0, respawn: 0, invuln: 0, diveTimer: 2, fireTimer: 3, nextWave: 0, waveDone: false,
-    banner: 0, bannerText: '', lock: 0, muzzle: 0, jolt: 0, warp: 0, sway: 0,
+    banner: 0, bannerText: '', lock: 0, muzzle: 0, star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT, jolt: 0, warp: 0, sway: 0,
     bonus: false, bonusHits: 0, bonusTotal: 0,
     power: null, powerTime: 0, shield: false,
     stress: 0, emitAcc: 0, boardKey: '',
@@ -173,6 +182,7 @@ export function createGame({ field, root, input, headLocal }) {
   function startNormal() {
     S.normalCount++;
     S.bonus = false;
+    S.hitThisWave = false;
     D = difficulty(S.normalCount);
     S.diveTimer = 3;
     S.fireTimer = D.formationFireEvery;
@@ -217,7 +227,8 @@ export function createGame({ field, root, input, headLocal }) {
 
   function newGame() {
     const skipped = opts.startWave - 1; // waves skipped with ?wave=, minus the bonus stages among them
-    Object.assign(S, { mode: 'playing', score: 0, lives: 3, wave: skipped, normalCount: skipped - Math.floor(skipped / 4), invuln: 2, power: null, shield: false });
+    Object.assign(S, { mode: 'playing', score: 0, lives: 3, wave: skipped, normalCount: skipped - Math.floor(skipped / 4), invuln: 2, power: null, shield: false,
+      star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT });
     Object.assign(player, { u: 0, alive: true });
     shots = []; bombs = []; powers = [];
     startWave();
@@ -235,12 +246,20 @@ export function createGame({ field, root, input, headLocal }) {
       for (const dir of [-1, 1]) startDive(makeEnemy('m', { u: e.u, v: e.v, h: e.h }), 'mini', dir);
     }
     if (!S.bonus && (big || Math.random() < 0.07)) {
-      powers.push({ kind: pick(Object.keys(POWERS)), u: e.u, v: e.v, h: 0.06 });
+      powers.push({ kind: pick(DROPS), u: e.u, v: e.v, h: 0.06 });
     }
+  }
+
+  function extraLife(reason) {
+    if (S.lives < MAX_LIVES) S.lives++;
+    banner(reason ? `${reason}  EXTRA LIFE` : 'EXTRA LIFE', 2.5);
+    sfx.extraLife();
+    input.rumble(0.3, 0.6, 250);
   }
 
   function hurtPlayer() {
     if (opts.god) { S.invuln = 1; fx.explode(player.u, player.v, 0.05, 0xffffff, 20, 0.5); return; }
+    S.hitThisWave = true;
     if (S.shield) {
       S.shield = false;
       S.invuln = 1.2;
@@ -292,6 +311,7 @@ export function createGame({ field, root, input, headLocal }) {
       }
     }
     if (S.power && (S.powerTime -= dt) <= 0) S.power = null;
+    S.star = Math.max(0, S.star - dt);
     player.bank = lerp(player.bank, playing ? -input.moveX * 0.5 : 0, Math.min(1, dt * 10));
     S.invuln -= dt;
     if (!player.alive && playing && (S.respawn -= dt) <= 0) {
@@ -302,6 +322,11 @@ export function createGame({ field, root, input, headLocal }) {
     // attacks (normal waves, once everyone has flown in)
     const launched = !enemies.some((e) => e.alive && e.state === 'wait');
     if (playing && player.alive && !S.bonus && launched) {
+      if (S.starOnAttack > 0) { // reward for a flawless wave: starts as the attacks start, so it isn't wasted
+        S.star = Math.max(S.star, S.starOnAttack);
+        S.starOnAttack = 0;
+        banner('INVINCIBLE', 1.5);
+      }
       if ((S.diveTimer -= dt) <= 0) {
         S.diveTimer = D.diveEvery * rand(0.6, 1.3);
         const ready = enemies.filter((e) => e.alive && e.state === 'form');
@@ -343,15 +368,20 @@ export function createGame({ field, root, input, headLocal }) {
     if (player.alive && playing) {
       powers = powers.filter((p) => {
         if (!near(p, player, 0.14)) return p.v > -0.2;
+        // weapons stack: a pickup adds its time (switching weapon keeps the time you had)
         if (p.kind === 'shield') S.shield = true;
-        else { S.power = p.kind; S.powerTime = POWERS[p.kind].time; }
+        else if (p.kind === 'star') S.star = Math.min(MAX_STAR_TIME, S.star + POWERS.star.time);
+        else { S.powerTime = Math.min(MAX_WEAPON_TIME, (S.power ? S.powerTime : 0) + POWERS[p.kind].time); S.power = p.kind; }
         banner(POWERS[p.kind].label, 1.5);
         fx.explode(p.u, p.v, 0.07, POWERS[p.kind].color, 40, 0.8);
         sfx.pickup();
         input.rumble(0.2, 0.4, 120);
         return false;
       });
-      if (S.invuln <= 0 && !S.bonus) {
+      if (S.star > 0) { // invincible: bombs fizzle and divers that hit you are destroyed
+        for (const b of bombs) if (b.h < 0.2 && near(b, player, 0.1)) { b.v = -1; fx.explode(b.u, b.v, b.h, POWERS.star.color, 8, 0.4); }
+        for (const e of enemies) if (e.alive && diving(e) && e.h < 0.15 && near(e, player, 0.12)) kill(e);
+      } else if (S.invuln <= 0 && !S.bonus) {
         const bomb = bombs.find((b) => b.h < 0.2 && near(b, player, 0.07));
         const rammer = enemies.find((e) => e.alive && diving(e) && e.h < 0.15 && near(e, player, 0.1));
         if (bomb) { bomb.v = -1; hurtPlayer(); }
@@ -367,13 +397,22 @@ export function createGame({ field, root, input, headLocal }) {
         S.nextWave = 1.5;
         if (S.bonus) {
           const perfect = S.bonusHits === S.bonusTotal;
-          if (perfect) S.score += 10000;
-          banner(perfect ? 'PERFECT! +10000' : `HITS ${S.bonusHits}/${S.bonusTotal}`, 3);
+          if (perfect) { S.score += 10000; extraLife('PERFECT +10000'); }
+          else banner(`HITS ${S.bonusHits}/${S.bonusTotal}`, 3);
           S.nextWave = 3.5;
+          sfx.bonus();
+        } else if (!S.hitThisWave) { // flawless: points, and invincibility when the next wave attacks
+          const points = 500 * S.normalCount;
+          S.score += points;
+          S.starOnAttack = FLAWLESS_STAR;
+          banner(`FLAWLESS +${points}`, 2.5);
+          S.nextWave = 2.5;
           sfx.bonus();
         }
       } else if ((S.nextWave -= dt) <= 0) startWave();
     }
+
+    while (S.score >= S.nextLifeAt) { S.nextLifeAt += LIFE_EVERY; if (S.mode === 'playing') extraLife(); }
 
     stressEffects(dt);
     sync();
@@ -434,10 +473,16 @@ export function createGame({ field, root, input, headLocal }) {
     shieldBall.visible = S.shield;
     shieldBall.rotation.y = t * 2;
     shieldBall.scale.setScalar(1 + Math.sin(t * 6) * 0.04);
+    starBall.visible = S.star > 0 && (S.star > 1.5 || Math.floor(t * 10) % 2 === 0); // blinks as it runs out
+    starBall.scale.setScalar(1 + Math.sin(t * 14) * 0.06);
     S.muzzle -= frameDt;
     if (ship.visible) {
       for (const x of PLAYER_ENGINES) fx.glowSmall(player.u + x, player.h, player.v - 0.105, 0xff8a20, 0.9);
       if (S.shield) fx.glowBig(player.u, player.h, player.v, POWERS.shield.color, 0.35 + Math.sin(t * 6) * 0.1);
+      if (starBall.visible) {
+        fx.glowBig(player.u, player.h, player.v, POWERS.star.color, 0.7);
+        if (Math.random() < 0.6) fx.spark(player.u + rand(-0.08, 0.08), player.v - 0.05, player.h, POWERS.star.color);
+      }
       fx.glowBig(player.u, player.h, player.v, 0x3fb8ff, 0.3);
       // muzzle flash, and the cannons glow in the power-up's colour while it lasts (blinking near the end)
       const muzzles = S.power ? PLAYER_MUZZLES : [0];
@@ -486,13 +531,24 @@ export function createGame({ field, root, input, headLocal }) {
     fx.sync(t);
   }
 
+  // fill text, shrinking the font if it would be wider than maxWidth
+  function fitText(c, text, x, y, size, maxWidth) {
+    c.font = `bold ${size}px ui-monospace, Menlo, monospace`;
+    const w = c.measureText(text).width;
+    if (w > maxWidth) c.font = `bold ${Math.floor(size * maxWidth / w)}px ui-monospace, Menlo, monospace`;
+    c.fillText(text, x, y);
+  }
+
   function drawBoard() {
     const msg = S.mode === 'title' ? 'PRESS FIRE TO START'
       : S.mode === 'gameover' ? 'GAME OVER - PRESS FIRE'
         : S.banner > 0 ? S.bannerText : '';
-    const status = S.mode !== 'playing' ? 'MENU / ESC: OPTIONS'
-      : [S.shield ? 'SHIELD' : '', S.power ? `${POWERS[S.power].label} ${Math.ceil(S.powerTime)}` : ''].filter(Boolean).join('  ');
-    const key = `${S.score}|${S.hi}|${S.wave}|${S.lives}|${msg}|${status}`;
+    const status = S.mode !== 'playing' ? [['MENU / ESC: OPTIONS', '#9f9']] : [
+      S.star > 0 && [`INVINCIBLE ${Math.ceil(S.star)}`, '#ffd23a'],
+      S.shield && ['SHIELD', '#60ff90'],
+      S.power && [`${POWERS[S.power].label} ${Math.ceil(S.powerTime)}`, S.power === 'spread' ? '#ff8c2e' : '#40e0ff'],
+    ].filter(Boolean);
+    const key = `${S.score}|${S.hi}|${S.wave}|${S.lives}|${msg}|${status.map((x) => x[0]).join()}`;
     if (key === S.boardKey) return;
     S.boardKey = key;
     const { ctx: c, canvas } = board;
@@ -502,15 +558,18 @@ export function createGame({ field, root, input, headLocal }) {
     c.roundRect(8, 8, canvas.width - 16, canvas.height - 16, 28);
     c.fill();
     c.textBaseline = 'top';
-    c.font = 'bold 54px ui-monospace, Menlo, monospace';
-    c.fillStyle = '#7ff';
-    c.textAlign = 'left'; c.fillText(`SCORE ${S.score}`, 44, 32);
-    c.textAlign = 'center'; c.fillText(`WAVE ${S.wave}`, 512, 32);
-    c.textAlign = 'right'; c.fillText(`HI ${S.hi}`, 980, 32);
-    c.textAlign = 'left'; c.fillStyle = '#4af'; c.fillText('▲ '.repeat(Math.max(0, S.lives)), 44, 108);
-    c.textAlign = 'right'; c.fillStyle = '#9f9'; c.font = 'bold 36px ui-monospace, Menlo, monospace'; c.fillText(status, 980, 118);
-    c.textAlign = 'center'; c.fillStyle = '#ff6af0'; c.font = 'bold 46px ui-monospace, Menlo, monospace';
-    c.fillText(msg, 512, 178);
+    c.textAlign = 'center';
+    // three columns: small label over a big value, each value shrunk to fit its column
+    [['SCORE', S.score, 190], ['WAVE', S.wave, 512], ['HI', S.hi, 834]].forEach(([label, value, x]) => {
+      c.fillStyle = '#4a9fb8'; fitText(c, label, x, 22, 26, 300);
+      c.fillStyle = '#7ff'; fitText(c, String(value), x, 50, 54, 300);
+    });
+    c.textAlign = 'left'; c.fillStyle = '#4af'; fitText(c, '▲ '.repeat(Math.max(0, S.lives)).trim(), 44, 124, 34, 260);
+    c.textAlign = 'right';
+    let x = 980;
+    for (const [text, colour] of status.reverse()) { c.fillStyle = colour; fitText(c, text, x, 128, 28, 300); x -= c.measureText(text).width + 28; }
+    c.textAlign = 'center'; c.fillStyle = '#ff6af0';
+    fitText(c, msg, 512, 182, 46, 940);
     board.refresh();
   }
 
@@ -532,7 +591,7 @@ export function createGame({ field, root, input, headLocal }) {
     get starSpeed() { return Math.min(50, 4 + Math.max(0, S.wave - 1) * 3.5) + S.warp * 12; },
     get stress() { return S.stress; },
     get state() { // read-only snapshot, for debugging and tests
-      return { mode: S.mode, wave: S.wave, score: S.score, lives: S.lives, bonus: S.bonus, power: S.power, shield: S.shield,
+      return { mode: S.mode, wave: S.wave, score: S.score, lives: S.lives, bonus: S.bonus, power: S.power, powerTime: S.powerTime, shield: S.shield, star: S.star,
         enemies: enemies.length, states: enemies.map((e) => e.state + (e.path?.diving ? '*' : '')).join(','), banner: S.banner > 0 ? S.bannerText : '' };
     },
     get counts() { return `enemies ${enemies.filter(visible).length}  particles ${fx.particleCount}  decor ${decorMesh.count}`; },

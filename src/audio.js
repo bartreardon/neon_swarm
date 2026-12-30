@@ -102,6 +102,7 @@ export const sfx = {
   wave: live(() => arpeggio([330, 440, 554, 660, 880], 0.09, 'triangle', 0.2)),
   bonus: live(() => arpeggio([523, 659, 784, 1046, 784, 1046, 1318], 0.1, 'square', 0.09)),
   blip: live(() => tone('square', 660, 660, 0.06, 0.06, master)),
+  extraLife: live(() => arpeggio([523, 659, 784, 1046, 1318, 1568, 2093], 0.07, 'square', 0.1)),
 };
 
 const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();

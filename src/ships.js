@@ -180,10 +180,22 @@ export const POWER_ICONS = {
   spread: () => merge([-25, 0, 25].flatMap((deg) => {
     const a = deg * RAD;
     return [
-      part(new THREE.CapsuleGeometry(0.008, 0.026, 3, 8), 0xfff040, { p: [Math.sin(a) * 0.016, Math.cos(a) * 0.012 - 0.006, 0], r: [0, 0, -a] }),
+      part(new THREE.CapsuleGeometry(0.008, 0.026, 3, 8), 0xff8c2e, { p: [Math.sin(a) * 0.016, Math.cos(a) * 0.012 - 0.006, 0], r: [0, 0, -a] }),
       part(new THREE.ConeGeometry(0.008, 0.014, 8), WHITE, { p: [Math.sin(a) * 0.036, Math.cos(a) * 0.032 - 0.006, 0], r: [0, 0, -a] }),
     ];
   })),
+  // a five-pointed gold star: invincibility
+  star: () => {
+    const shape = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.016 : 0.038;
+      if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r); else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    const g = new THREE.ExtrudeGeometry(shape, { depth: 0.01, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, bevelSegments: 1 });
+    g.translate(0, 0, -0.005);
+    g.deleteAttribute('uv');
+    return merge([part(g, 0xffd23a), part(new THREE.SphereGeometry(0.011, 8, 6), WHITE, { s: [1, 1, 1.6] })]);
+  },
   // a hexagonal shield plate with a bright core
   shield: () => merge([
     part(new THREE.CylinderGeometry(0.034, 0.034, 0.01, 6), 0x60ff90, { r: [Math.PI / 2, 0, Math.PI / 6] }),
