@@ -148,26 +148,21 @@ export const SHIPS = Object.fromEntries(Object.entries(DEFS).map(([k, d]) => [k,
 }]));
 
 // --- player ship ---------------------------------------------------------------------------------------
-// An interceptor: white hull, blue swept wings with cyan stripes, glass canopy, cannon pods under the wings
-// (where double shot fires from), twin tail fins and twin engines. Built facing +z like the enemies, then
-// turned round to face away from the player.
-export const PLAYER_MUZZLES = [-0.045, 0.045]; // cannon pod x positions, matching double-shot spacing
-export const PLAYER_ENGINES = [-0.018, 0.018];
+// Close to the original simple dart: a glowing six-sided cone hull and flat swept wings, plus a small glass
+// canopy, glowing wingtips and twin engines. Built facing +z like the enemies, then turned to face away.
+export const PLAYER_MUZZLES = [-0.045, 0.045]; // where double shot fires from, on the wings
+export const PLAYER_ENGINES = [-0.016, 0.016];
 
 export function buildPlayer() {
-  const HULL = 0xdff8ff, BLUE = 0x2a8cff, STRIPE = 0x3cf0ff, METAL = 0x5a6478;
+  const HULL = 0x9ff6ff, WING = 0x2a8cff, TIP = 0x3cf0ff, METAL = 0x5a6478;
+  const wing = new THREE.CylinderGeometry(0.1, 0.1, 0.008, 3); // a flat triangle: a delta wing
   const g = merge([
-    part(new THREE.OctahedronGeometry(0.05), HULL, { s: [0.55, 0.4, 1.9] }),
-    part(new THREE.ConeGeometry(0.011, 0.05, 6), HULL, { p: [0, 0, 0.11], r: NOSE }),
-    part(new THREE.SphereGeometry(0.018, 8, 6), GLASS, { p: [0, 0.017, 0.022], s: [0.8, 0.6, 1.6] }),
-    ...pair((s) => part(new THREE.BoxGeometry(0.1, 0.007, 0.075), BLUE, { p: [s * 0.055, -0.004, -0.025], r: [0, s * 28 * RAD, s * -6 * RAD] })),
-    ...pair((s) => part(new THREE.BoxGeometry(0.07, 0.009, 0.012), STRIPE, { p: [s * 0.06, -0.003, -0.01], r: [0, s * 28 * RAD, s * -6 * RAD] })),
-    ...pair((s) => part(new THREE.BoxGeometry(0.004, 0.022, 0.03), BLUE, { p: [s * 0.1, 0.008, -0.05] })),
-    ...PLAYER_MUZZLES.map((x) => part(new THREE.CylinderGeometry(0.006, 0.007, 0.07, 6), METAL, { p: [x, -0.012, 0.005], r: NOSE })),
-    ...PLAYER_MUZZLES.map((x) => part(new THREE.SphereGeometry(0.006, 5, 3), STRIPE, { p: [x, -0.012, 0.04] })),
-    ...pair((s) => part(new THREE.BoxGeometry(0.004, 0.04, 0.035), BLUE, { p: [s * 0.022, 0.022, -0.065], r: [0, 0, s * -15 * RAD] })),
-    ...PLAYER_ENGINES.map((x) => part(new THREE.CylinderGeometry(0.013, 0.016, 0.03, 8), METAL, { p: [x, 0, -0.095], r: NOSE })),
-    ...PLAYER_ENGINES.map((x) => part(new THREE.SphereGeometry(0.011, 6, 4), HOT, { p: [x, 0, -0.111] })),
+    part(new THREE.ConeGeometry(0.04, 0.17, 6), HULL, { r: NOSE }),
+    part(wing, WING, { p: [0, -0.004, -0.035], s: [0.95, 1, 0.55] }), // tip forward, wide edge at the back
+    part(new THREE.SphereGeometry(0.016, 8, 6), GLASS, { p: [0, 0.016, 0.005], s: [0.8, 0.6, 1.7] }),
+    ...pair((s) => part(new THREE.BoxGeometry(0.008, 0.012, 0.03), TIP, { p: [s * 0.083, -0.002, -0.06] })),
+    ...PLAYER_ENGINES.map((x) => part(new THREE.CylinderGeometry(0.011, 0.014, 0.024, 8), METAL, { p: [x, 0, -0.088], r: NOSE })),
+    ...PLAYER_ENGINES.map((x) => part(new THREE.SphereGeometry(0.01, 6, 4), HOT, { p: [x, 0, -0.1] })),
   ]);
   g.rotateY(Math.PI); // nose away from the player
   return g;

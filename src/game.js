@@ -48,13 +48,14 @@ export function createGame({ field, root, input, headLocal }) {
   const flameGeo = new THREE.ConeGeometry(0.011, 0.07, 8).rotateX(Math.PI / 2).translate(0, 0, 0.035);
   const flames = PLAYER_ENGINES.flatMap((x) => [[0xff7a18, 1], [0xfff0c0, 0.5]].map(([c, size]) => {
     const f = new THREE.Mesh(flameGeo, additive(c));
-    f.position.set(x, 0, 0.108);
+    f.position.set(x, 0, 0.098);
     f.userData.size = size;
     ship.add(f);
     return f;
   }));
-  const shieldBall = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 1), new THREE.MeshBasicMaterial({
-    color: 0x60ff90, wireframe: true, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false,
+  // shield: a faint glowing shell rather than a wireframe cage
+  const shieldBall = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12, 2), new THREE.MeshBasicMaterial({
+    color: 0x60ff90, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false,
   }));
   ship.add(shieldBall);
   root.add(ship);
@@ -67,12 +68,12 @@ export function createGame({ field, root, input, headLocal }) {
   }
   const shotMesh = instanced(new THREE.BoxGeometry(0.014, 0.014, 0.09), additive(0xd8ffff), 24);
   const bombMesh = instanced(new THREE.OctahedronGeometry(0.024), additive(0xff4a3a), 64);
-  // power-ups: an icon inside a spinning ring, under a beam of light so you spot it drifting down
+  // power-ups: an icon inside a spinning ring, with a pulsing marker flat on the playfield beneath it
   const iconMat = shipMaterial(0.8);
   const powerIcons = Object.fromEntries(Object.entries(POWER_ICONS).map(([kind, build]) => [kind, instanced(build(), iconMat, 8)]));
   const ringMesh = instanced(new THREE.TorusGeometry(0.055, 0.005, 4, 28), additive(0xffffff), 8);
-  const beamMesh = instanced(new THREE.CylinderGeometry(0.008, 0.03, 0.5, 10, 1, true).translate(0, 0.25, 0), additive(0xffffff), 8);
-  for (const m of [ringMesh, beamMesh]) m.setColorAt(0, WHITE);
+  const markMesh = instanced(new THREE.RingGeometry(0.045, 0.06, 32).rotateX(-Math.PI / 2), additive(0xffffff), 8);
+  for (const m of [ringMesh, markMesh]) m.setColorAt(0, WHITE);
   const decorMesh = instanced(SHIPS.D.build(), enemyMat, 2000);
 
   const board = createPanel(1024, 256, 1.6, 0.4);
@@ -435,7 +436,8 @@ export function createGame({ field, root, input, headLocal }) {
     shieldBall.scale.setScalar(1 + Math.sin(t * 6) * 0.04);
     S.muzzle -= frameDt;
     if (ship.visible) {
-      for (const x of PLAYER_ENGINES) fx.glowSmall(player.u + x, player.h, player.v - 0.12, 0xff8a20, 0.9);
+      for (const x of PLAYER_ENGINES) fx.glowSmall(player.u + x, player.h, player.v - 0.105, 0xff8a20, 0.9);
+      if (S.shield) fx.glowBig(player.u, player.h, player.v, POWERS.shield.color, 0.35 + Math.sin(t * 6) * 0.1);
       fx.glowBig(player.u, player.h, player.v, 0x3fb8ff, 0.3);
       // muzzle flash, and the cannons glow in the power-up's colour while it lasts (blinking near the end)
       const muzzles = S.power ? PLAYER_MUZZLES : [0];
@@ -472,12 +474,13 @@ export function createGame({ field, root, input, headLocal }) {
       put(icon, icon.count++, p.u, h, p.v, 0, Math.sin(t * 2 + i) * 0.6, 0); // faces you, rocking gently
       put(ringMesh, i, p.u, h, p.v, 0.3, t * 3 + i, 0);
       ringMesh.setColorAt(i, color.set(c));
-      put(beamMesh, i, p.u, 0, p.v);
-      beamMesh.setColorAt(i, color.set(c).multiplyScalar(0.3 + 0.1 * Math.sin(t * 6 + i)));
+      const pulse = (t * 1.5 + i * 0.3) % 1; // ripples outwards and fades
+      put(markMesh, i, p.u, 0.004, p.v, 0, 0, 0, 0.8 + pulse * 0.8);
+      markMesh.setColorAt(i, color.set(c).multiplyScalar(0.8 * (1 - pulse)));
       fx.glowBig(p.u, h, p.v, c, 0.7);
     });
-    ringMesh.count = beamMesh.count = powers.length;
-    const tinted = [...Object.values(visuals), ringMesh, beamMesh];
+    ringMesh.count = markMesh.count = powers.length;
+    const tinted = [...Object.values(visuals), ringMesh, markMesh];
     for (const m of [...tinted, ...Object.values(powerIcons), shotMesh, bombMesh]) m.instanceMatrix.needsUpdate = true;
     for (const m of tinted) m.instanceColor.needsUpdate = true;
     fx.sync(t);

@@ -18,7 +18,9 @@ renderer.setPixelRatio(dpr);
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
 renderer.xr.setFramebufferScaleFactor(opts.fbScale);
-document.body.append(renderer.domElement, VRButton.createButton(renderer));
+document.body.append(renderer.domElement);
+// only show "Enter VR" where it can work (it's an error message otherwise, sitting on the help text)
+navigator.xr?.isSessionSupported('immersive-vr').then((ok) => { if (ok) document.body.append(VRButton.createButton(renderer)); }).catch(() => {});
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000006);
