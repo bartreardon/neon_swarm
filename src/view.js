@@ -1,0 +1,89 @@
+import * as THREE from 'three';
+import { PROFILES, opts } from './config.js';
+
+// Where the playfield sits. Desktop and VR keep separate, saved layouts. In VR the layout is relative to
+// your eyes, measured when you enter VR or recenter, so it works seated or standing. The `stage` group
+// is re-anchored to your head position and facing on recenter; the playfield and anything that should
+// move with it live inside the stage.
+const KEY = 'neonSwarmView';
+
+export function createView({ renderer, scene, camera, playfield, field }) {
+  const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+  const prof = { desktop: { ...PROFILES.desktop, ...saved.desktop }, vr: { ...PROFILES.vr, ...saved.vr } };
+  const stage = new THREE.Group();
+  scene.add(stage);
+  stage.add(playfield.group);
+
+  let eyeY = opts.eyeHeight;
+  let recenterPending = false;
+  const q = new THREE.Quaternion(), f = new THREE.Vector3();
+  const mode = () => (renderer.xr.isPresenting ? 'vr' : 'desktop');
+  const save = () => localStorage.setItem(KEY, JSON.stringify(prof));
+
+  renderer.xr.addEventListener('sessionstart', () => { recenterPending = true; });
+  renderer.xr.addEventListener('sessionend', () => {
+    stage.position.set(0, 0, 0);
+    stage.rotation.set(0, 0, 0);
+    eyeY = opts.eyeHeight;
+  });
+
+  const head = new THREE.Object3D(); // the player's head in world space, either mode
+  head.position.set(0, eyeY, 0);
+
+  return {
+    stage,
+    head,
+    get mode() { return mode(); },
+    get eyeY() { return eyeY; },
+    recenter() { recenterPending = true; },
+
+    // once per frame, before game update
+    update(frame, jolt) {
+      if (renderer.xr.isPresenting) {
+        const pose = frame?.getViewerPose(renderer.xr.getReferenceSpace());
+        if (pose) {
+          const { position: p, orientation: o } = pose.transform;
+          head.position.set(p.x, p.y, p.z);
+          head.quaternion.set(o.x, o.y, o.z, o.w);
+          if (recenterPending) {
+            recenterPending = false;
+            eyeY = p.y;
+            f.set(0, 0, -1).applyQuaternion(q.set(o.x, o.y, o.z, o.w));
+            stage.position.set(p.x, 0, p.z);
+            stage.rotation.y = Math.atan2(-f.x, -f.z);
+          }
+        }
+      } else {
+        head.position.copy(camera.position);
+        head.quaternion.copy(camera.quaternion);
+      }
+      head.updateMatrixWorld();
+      stage.updateMatrixWorld();
+
+      const pr = prof[mode()];
+      field.distance = pr.distance;
+      field.tilt = pr.tilt;
+      field.height = mode() === 'vr' ? eyeY - pr.below : pr.height;
+      playfield.apply(jolt);
+    },
+
+    adjust(action) {
+      const pr = prof[mode()];
+      const vr = mode() === 'vr';
+      const step = { heightUp: 0.05, heightDown: -0.05 }[action];
+      if (step) { if (vr) pr.below = Math.max(-0.5, pr.below - step); else pr.height = Math.max(0.2, pr.height + step); }
+      if (action === 'tiltUp') pr.tilt = Math.min(60, pr.tilt + 2.5);
+      if (action === 'tiltDown') pr.tilt = Math.max(-10, pr.tilt - 2.5);
+      if (action === 'farther') pr.distance = Math.min(4, pr.distance + 0.1);
+      if (action === 'nearer') pr.distance = Math.max(0.3, pr.distance - 0.1);
+      if (action === 'reset') Object.assign(pr, PROFILES[mode()]);
+      save();
+    },
+
+    describe() {
+      const pr = prof[mode()];
+      const h = mode() === 'vr' ? `${pr.below.toFixed(2)} m below eyes` : `${pr.height.toFixed(2)} m high`;
+      return `near edge ${pr.distance.toFixed(1)} m away, ${h}, tilt ${pr.tilt}°`;
+    },
+  };
+}

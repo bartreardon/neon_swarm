@@ -1,0 +1,537 @@
+import * as THREE from 'three';
+import { createPanel } from './panel.js';
+import { createFx } from './fx.js';
+import { sfx } from './audio.js';
+import { opts } from './config.js';
+import { SHIPS, shipMaterial, buildPlayer, PLAYER_MUZZLES, PLAYER_ENGINES, POWER_ICONS } from './ships.js';
+import {
+  TYPES, LAYOUTS, COLS, isBonusWave, difficulty, slotPos,
+  ENTRY_KINDS, entryPath, divePath, returnPath, BONUS_KINDS, bonusPath,
+} from './waves.js';
+
+// Gameplay is 2D in playfield coordinates (u across, v away from you, metres). h lifts things out of the
+// plane: enemies more than HIT_HEIGHT above it can't be hit and can't hit you.
+const HIT_HEIGHT = 0.35;
+const POWERS = {
+  double: { color: 0x40e0ff, label: 'DOUBLE SHOT', time: 12 },
+  spread: { color: 0xfff040, label: 'SPREAD SHOT', time: 10 },
+  shield: { color: 0x60ff90, label: 'SHIELD', time: 0 },
+};
+const SHOT_PATTERNS = { none: [[0, 0]], double: [[-0.045, 0], [0.045, 0]], spread: [[-0.05, -0.55], [0, 0], [0.05, 0.55]] };
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+const lerp = THREE.MathUtils.lerp;
+const clamp = THREE.MathUtils.clamp;
+const near = (a, b, r) => (a.u - b.u) ** 2 + (a.v - b.v) ** 2 < r * r;
+const WHITE = new THREE.Color(1, 1, 1), DAMAGED = new THREE.Color(1, 0.35, 0.3);
+
+export function createGame({ field, root, input, headLocal }) {
+  const L = field.length, HW = field.width / 2;
+  const dummy = new THREE.Object3D();
+  const tmp = new THREE.Vector3();
+  const color = new THREE.Color();
+  const fx = createFx(root);
+  const additive = (c) => new THREE.MeshBasicMaterial({ color: c, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false });
+  const instanced = (geo, mat, n) => {
+    const m = new THREE.InstancedMesh(geo, mat, n);
+    m.count = 0;
+    m.frustumCulled = false; // instances move all over; the default bounds would cull wrongly
+    root.add(m);
+    return m;
+  };
+
+  // --- meshes -----------------------------------------------------------------------------------
+  const ship = new THREE.Group();
+  ship.add(new THREE.Mesh(buildPlayer(), shipMaterial(0.45)));
+  // engine flames: additive cones pointing back towards the player, flickering in sync()
+  const flameGeo = new THREE.ConeGeometry(0.011, 0.07, 8).rotateX(Math.PI / 2).translate(0, 0, 0.035);
+  const flames = PLAYER_ENGINES.flatMap((x) => [[0xff7a18, 1], [0xfff0c0, 0.5]].map(([c, size]) => {
+    const f = new THREE.Mesh(flameGeo, additive(c));
+    f.position.set(x, 0, 0.108);
+    f.userData.size = size;
+    ship.add(f);
+    return f;
+  }));
+  const shieldBall = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 1), new THREE.MeshBasicMaterial({
+    color: 0x60ff90, wireframe: true, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  ship.add(shieldBall);
+  root.add(ship);
+
+  const visuals = {};
+  const enemyMat = shipMaterial();
+  for (const key of Object.keys(TYPES)) {
+    visuals[key] = instanced(SHIPS[key].build(), enemyMat, 48);
+    visuals[key].setColorAt(0, WHITE); // create the per-instance tint buffer before the first render
+  }
+  const shotMesh = instanced(new THREE.BoxGeometry(0.014, 0.014, 0.09), additive(0xd8ffff), 24);
+  const bombMesh = instanced(new THREE.OctahedronGeometry(0.024), additive(0xff4a3a), 64);
+  // power-ups: an icon inside a spinning ring, under a beam of light so you spot it drifting down
+  const iconMat = shipMaterial(0.8);
+  const powerIcons = Object.fromEntries(Object.entries(POWER_ICONS).map(([kind, build]) => [kind, instanced(build(), iconMat, 8)]));
+  const ringMesh = instanced(new THREE.TorusGeometry(0.055, 0.005, 4, 28), additive(0xffffff), 8);
+  const beamMesh = instanced(new THREE.CylinderGeometry(0.008, 0.03, 0.5, 10, 1, true).translate(0, 0.25, 0), additive(0xffffff), 8);
+  for (const m of [ringMesh, beamMesh]) m.setColorAt(0, WHITE);
+  const decorMesh = instanced(SHIPS.D.build(), enemyMat, 2000);
+
+  const board = createPanel(1024, 256, 1.6, 0.4);
+  root.add(board.mesh);
+
+  // --- state ------------------------------------------------------------------------------------
+  const S = {
+    mode: 'title', score: 0, hi: +localStorage.getItem('neonSwarmHi') || 0, lives: 3, wave: 0, normalCount: 0,
+    time: 0, cooldown: 0, respawn: 0, invuln: 0, diveTimer: 2, fireTimer: 3, nextWave: 0, waveDone: false,
+    banner: 0, bannerText: '', lock: 0, muzzle: 0, jolt: 0, warp: 0, sway: 0,
+    bonus: false, bonusHits: 0, bonusTotal: 0,
+    power: null, powerTime: 0, shield: false,
+    stress: 0, emitAcc: 0, boardKey: '',
+  };
+  let D = difficulty(1);
+  const player = { u: 0, v: 0.45, h: 0.05, alive: true, bank: 0 };
+  let enemies = [], shots = [], bombs = [], powers = [];
+
+  const ctx = () => ({ L, HW, head: headLocal(), playerU: player.u });
+  const worldOf = (o) => root.localToWorld(new THREE.Vector3(o.u, o.h ?? 0, -o.v));
+  const alivePos = (e) => () => (e.alive ? worldOf(e) : null);
+  const banner = (text, secs) => { S.bannerText = text; S.banner = secs; };
+
+  // --- enemies and paths ------------------------------------------------------------------------
+  function makeEnemy(key, extra) {
+    const e = { key, t: TYPES[key], hp: TYPES[key].hp, alive: true, state: 'wait', delay: 0, u: 0, v: L + 2, h: 1, flash: 0, ...extra };
+    enemies.push(e);
+    return e;
+  }
+
+  function follow(e, curve, then, { toSlot = false, fireAt = null, diving = false, speed = D.pathSpeed } = {}) {
+    e.state = 'path';
+    e.fired = false;
+    e.path = { curve, dur: Math.max(0.3, curve.getLength() / speed), t: 0, toSlot, fireAt, diving, then };
+  }
+  const toFormation = (e) => () => { e.state = 'form'; };
+
+  function updateEnemy(e, dt) {
+    e.flash = Math.max(0, e.flash - dt);
+    if (e.state === 'wait' || e.state === 'hold') {
+      if (e.state === 'hold') { e.u = e.slot.x + S.sway; e.v = e.slot.z; e.h = 0; }
+      if ((e.delay -= dt) <= 0) e.launch();
+      return;
+    }
+    if (e.state === 'form') { e.u = e.slot.x + S.sway; e.v = e.slot.z; e.h = 0; return; }
+    const p = e.path;
+    p.t += dt;
+    const k = Math.min(1, p.t / p.dur);
+    p.curve.getPointAt(k, tmp);
+    e.u = tmp.x; e.h = tmp.y; e.v = tmp.z;
+    if (p.toSlot) e.u += S.sway * k * k * k; // blend into the swaying formation
+    if (p.fireAt != null && !e.fired && k >= p.fireAt) { e.fired = true; dropBomb(e); }
+    if (p.diving && Math.random() < 0.5) fx.spark(e.u, e.v, e.h, e.t.color);
+    if (k >= 1) p.then();
+  }
+
+  function startDive(e, kind, dir, delay = 0, du = 0) {
+    e.launch = () => {
+      const d = divePath(kind, new THREE.Vector3(e.u, e.h, e.v), { ...ctx(), playerU: player.u + du }, dir);
+      follow(e, d.curve, () => afterDive(e, d.ends), { fireAt: d.fireAt, diving: true, speed: D.pathSpeed * (kind === 'buzz' ? 1.15 : 1) });
+      if (kind === 'buzz') sfx.whoosh(alivePos(e), 2.5);
+      else if (kind !== 'mini') sfx.dive(alivePos(e));
+    };
+    if (delay > 0) { e.state = 'hold'; e.delay = delay; } else e.launch();
+  }
+
+  function afterDive(e, ends) {
+    if (ends === 'gone') { e.alive = false; return; }
+    const from = new THREE.Vector3(e.u, e.h, e.v);
+    const kind = ends === 'behind' ? 'overhead' : S.normalCount >= 2 && Math.random() < 0.4 ? 'climb' : 'top';
+    follow(e, returnPath(kind, from, e.slot, ctx()), toFormation(e), { toSlot: true });
+    if (kind === 'overhead') sfx.whoosh(alivePos(e), 2);
+  }
+
+  function dropBomb(e) {
+    if (!player.alive || S.bonus || S.mode !== 'playing') return;
+    const du = player.u - e.u, dv = player.v - e.v, len = Math.hypot(du, dv) || 1;
+    if (dv > -0.2) return; // only fire towards the player
+    bombs.push({ u: e.u, v: e.v, h: e.h, vu: (du / len) * D.bombSpeed, vv: (dv / len) * D.bombSpeed });
+  }
+
+  const visible = (e) => e.alive && e.state !== 'wait';
+  const hittable = (e) => visible(e) && e.h < HIT_HEIGHT && e.v > -0.15 && e.v < L + 0.25 && Math.abs(e.u) < HW + 0.1;
+  const diving = (e) => e.state === 'hold' || (e.state === 'path' && e.path.diving);
+
+  // --- waves ------------------------------------------------------------------------------------
+  function startWave() {
+    S.wave++;
+    S.nextWave = 0;
+    S.waveDone = false;
+    S.warp = 1;
+    enemies = [];
+    sfx.wave();
+    if (isBonusWave(S.wave)) startBonus(); else startNormal();
+  }
+
+  function startNormal() {
+    S.normalCount++;
+    S.bonus = false;
+    D = difficulty(S.normalCount);
+    S.diveTimer = 3;
+    S.fireTimer = D.formationFireEvery;
+    banner(`WAVE ${S.wave}`, 2);
+    const layout = LAYOUTS[Math.min(S.normalCount - 1, LAYOUTS.length - 1)];
+    const pool = S.normalCount >= 2 ? ENTRY_KINDS : ['side', 'loop'];
+    const kinds = [0, 1, 2, 3].map(() => pick(pool));
+    if (S.normalCount >= 2 && !kinds.includes('behind')) kinds[2 + ((Math.random() * 2) | 0)] = 'behind';
+    const count = [0, 0, 0, 0];
+    layout.forEach((rowStr, row) => {
+      [...rowStr].forEach((key, col) => {
+        if (key === '.') return;
+        const g = (row < 2 ? 0 : 2) + (col < COLS / 2 ? 0 : 1);
+        const j = count[g]++;
+        const side = g % 2 ? 1 : -1;
+        const e = makeEnemy(key, { row, col, slot: slotPos(row, col, L), delay: 0.5 + g * 2.2 + j * 0.14 });
+        e.launch = () => {
+          follow(e, entryPath(kinds[g], side, e.slot, ctx()), toFormation(e), { toSlot: true });
+          if (j === 0 && kinds[g] === 'behind') sfx.whoosh(alivePos(e), 3);
+        };
+      });
+    });
+  }
+
+  function startBonus() {
+    S.bonus = true;
+    S.bonusHits = 0;
+    banner('BONUS STAGE', 2.5);
+    let n = 0;
+    BONUS_KINDS.forEach((kind, s) => {
+      const side = s % 2 ? 1 : -1;
+      for (let j = 0; j < 8; j++, n++) {
+        const e = makeEnemy(s % 2 ? 'R' : 'D', { delay: 2 + s * 3.2 + j * 0.18 });
+        e.launch = () => {
+          follow(e, bonusPath(kind, side, ctx()), () => { e.alive = false; }, { speed: 1.6 });
+          if (j === 0 && kind === 'behind') sfx.whoosh(alivePos(e), 3);
+        };
+      }
+    });
+    S.bonusTotal = n;
+  }
+
+  function newGame() {
+    const skipped = opts.startWave - 1; // waves skipped with ?wave=, minus the bonus stages among them
+    Object.assign(S, { mode: 'playing', score: 0, lives: 3, wave: skipped, normalCount: skipped - Math.floor(skipped / 4), invuln: 2, power: null, shield: false });
+    Object.assign(player, { u: 0, alive: true });
+    shots = []; bombs = []; powers = [];
+    startWave();
+  }
+
+  // --- hits ---------------------------------------------------------------------------------------
+  function kill(e) {
+    e.alive = false;
+    const big = e.key === 'F';
+    if (S.bonus) { S.bonusHits++; S.score += 100; }
+    else S.score += e.t.score * (diving(e) ? 2 : 1);
+    fx.explode(e.u, e.v, e.h, e.t.color, big ? 90 : 40, big ? 1.6 : 1);
+    sfx.explode(worldOf(e), big);
+    if (e.key === 'S') {
+      for (const dir of [-1, 1]) startDive(makeEnemy('m', { u: e.u, v: e.v, h: e.h }), 'mini', dir);
+    }
+    if (!S.bonus && (big || Math.random() < 0.07)) {
+      powers.push({ kind: pick(Object.keys(POWERS)), u: e.u, v: e.v, h: 0.06 });
+    }
+  }
+
+  function hurtPlayer() {
+    if (opts.god) { S.invuln = 1; fx.explode(player.u, player.v, 0.05, 0xffffff, 20, 0.5); return; }
+    if (S.shield) {
+      S.shield = false;
+      S.invuln = 1.2;
+      sfx.shieldHit(worldOf(player));
+      fx.explode(player.u, player.v, 0.05, POWERS.shield.color, 30, 0.6);
+      input.rumble(0.4, 0.6, 200);
+      return;
+    }
+    fx.explode(player.u, player.v, 0.04, 0x9ff6ff, 90, 1.2);
+    sfx.death(worldOf(player));
+    input.rumble(1, 1, 500);
+    S.jolt = 1;
+    player.alive = false;
+    bombs = [];
+    S.power = null;
+    S.lives--;
+    if (S.lives > 0) {
+      S.respawn = 1.6;
+    } else {
+      S.mode = 'gameover';
+      S.lock = 1;
+      if (S.score > S.hi) { S.hi = S.score; localStorage.setItem('neonSwarmHi', S.hi); }
+    }
+  }
+
+  // --- per-frame update -------------------------------------------------------------------------
+  function update(dt) {
+    S.time += dt;
+    S.banner -= dt;
+    S.lock -= dt;
+    S.jolt = Math.max(0, S.jolt - dt * 2.5);
+    S.warp = Math.max(0, S.warp - dt * 0.6);
+    S.sway = Math.sin(S.time * 0.6) * 0.12;
+    const playing = S.mode === 'playing';
+
+    if (input.actions.has('start') && !playing && S.lock <= 0) newGame();
+    if (input.actions.has('stress')) S.stress = (S.stress + 1) % 5;
+
+    // player
+    if (player.alive && playing) {
+      player.u = clamp(player.u + input.moveX * 1.5 * dt, -HW + 0.09, HW - 0.09);
+      S.cooldown -= dt;
+      const pattern = SHOT_PATTERNS[S.power ?? 'none'];
+      if (input.fire && S.cooldown <= 0 && shots.length + pattern.length <= 5 * pattern.length) {
+        for (const [du, vu] of pattern) shots.push({ u: player.u + du, v: player.v + (du ? 0.05 : 0.13), vu });
+        S.cooldown = 0.16;
+        S.muzzle = 0.05;
+        sfx.shoot(worldOf(player));
+      }
+    }
+    if (S.power && (S.powerTime -= dt) <= 0) S.power = null;
+    player.bank = lerp(player.bank, playing ? -input.moveX * 0.5 : 0, Math.min(1, dt * 10));
+    S.invuln -= dt;
+    if (!player.alive && playing && (S.respawn -= dt) <= 0) {
+      Object.assign(player, { u: 0, alive: true });
+      S.invuln = 2;
+    }
+
+    // attacks (normal waves, once everyone has flown in)
+    const launched = !enemies.some((e) => e.alive && e.state === 'wait');
+    if (playing && player.alive && !S.bonus && launched) {
+      if ((S.diveTimer -= dt) <= 0) {
+        S.diveTimer = D.diveEvery * rand(0.6, 1.3);
+        const ready = enemies.filter((e) => e.alive && e.state === 'form');
+        if (ready.length && enemies.filter((e) => e.alive && diving(e)).length < D.maxDivers) {
+          const e = pick(ready), dir = Math.random() < 0.5 ? -1 : 1;
+          if (e.key === 'F' && S.normalCount >= 2) {
+            // flagship dives with up to two escorts from the row below
+            startDive(e, 'solo', dir);
+            ready.filter((x) => x.row === e.row + 1 && Math.abs(x.col - e.col) <= 1.5)
+              .slice(0, 2).forEach((x, i) => startDive(x, 'solo', dir, 0.2 + i * 0.1, (x.col - e.col) * 0.15));
+          } else {
+            startDive(e, pick(S.normalCount >= 2 ? ['solo', 'solo', 'loop', 'buzz'] : ['solo', 'loop']), dir);
+          }
+        }
+      }
+      if ((S.fireTimer -= dt) <= 0) {
+        S.fireTimer = D.formationFireEvery * rand(0.7, 1.3);
+        const ready = enemies.filter((e) => e.alive && e.state === 'form');
+        if (ready.length) dropBomb(pick(ready));
+      }
+    }
+
+    for (const e of enemies) if (e.alive) updateEnemy(e, dt);
+    for (const s of shots) { s.u += s.vu * dt; s.v += 4.5 * dt; }
+    for (const b of bombs) { b.u += b.vu * dt; b.v += b.vv * dt; b.h = Math.max(0.03, b.h - dt * 1.2); }
+    for (const p of powers) p.v -= 0.5 * dt;
+    shots = shots.filter((s) => s.v < L + 0.3 && Math.abs(s.u) < HW + 0.2);
+    bombs = bombs.filter((b) => b.v > -0.3 && Math.abs(b.u) < HW + 0.3);
+
+    // hits
+    for (const s of shots) {
+      for (const e of enemies) {
+        if (s.dead || !hittable(e) || !near(s, e, e.key === 'F' ? 0.11 : 0.085)) continue;
+        s.dead = true;
+        if (--e.hp > 0) { e.flash = 0.12; sfx.clank(worldOf(e)); } else kill(e);
+      }
+    }
+    shots = shots.filter((s) => !s.dead);
+    if (player.alive && playing) {
+      powers = powers.filter((p) => {
+        if (!near(p, player, 0.14)) return p.v > -0.2;
+        if (p.kind === 'shield') S.shield = true;
+        else { S.power = p.kind; S.powerTime = POWERS[p.kind].time; }
+        banner(POWERS[p.kind].label, 1.5);
+        fx.explode(p.u, p.v, 0.07, POWERS[p.kind].color, 40, 0.8);
+        sfx.pickup();
+        input.rumble(0.2, 0.4, 120);
+        return false;
+      });
+      if (S.invuln <= 0 && !S.bonus) {
+        const bomb = bombs.find((b) => b.h < 0.2 && near(b, player, 0.07));
+        const rammer = enemies.find((e) => e.alive && diving(e) && e.h < 0.15 && near(e, player, 0.1));
+        if (bomb) { bomb.v = -1; hurtPlayer(); }
+        else if (rammer) { kill(rammer); hurtPlayer(); }
+      }
+    }
+    enemies = enemies.filter((e) => e.alive);
+
+    // wave end
+    if (playing && !enemies.length) {
+      if (!S.waveDone) {
+        S.waveDone = true;
+        S.nextWave = 1.5;
+        if (S.bonus) {
+          const perfect = S.bonusHits === S.bonusTotal;
+          if (perfect) S.score += 10000;
+          banner(perfect ? 'PERFECT! +10000' : `HITS ${S.bonusHits}/${S.bonusTotal}`, 3);
+          S.nextWave = 3.5;
+          sfx.bonus();
+        }
+      } else if ((S.nextWave -= dt) <= 0) startWave();
+    }
+
+    stressEffects(dt);
+    sync();
+    drawBoard();
+  }
+
+  function stressEffects(dt) {
+    const n = Math.min(2000, S.stress * 500);
+    const head = headLocal();
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.399 + S.time * (0.1 + (i % 7) * 0.02), r = 3 + (i % 13) * 0.45;
+      dummy.position.set(head.x + Math.cos(a) * r, ((i * 37) % 50) / 12 - 1, -head.z + Math.sin(a) * r);
+      dummy.rotation.set(S.time + i, S.time * 0.7, 0);
+      dummy.scale.setScalar(1.5);
+      dummy.updateMatrix();
+      decorMesh.setMatrixAt(i, dummy.matrix);
+    }
+    decorMesh.count = n;
+    decorMesh.instanceMatrix.needsUpdate = true;
+    S.emitAcc += S.stress * 600 * dt;
+    for (; S.emitAcc >= 30; S.emitAcc -= 30) fx.explode(rand(-HW, HW), rand(0, L), 0.2, 0x66ccff, 30);
+  }
+
+  function put(mesh, index, u, h, v, rx = 0, ry = 0, rz = 0, scale = 1) {
+    dummy.position.set(u, h, -v);
+    dummy.rotation.set(rx, ry, rz);
+    dummy.scale.setScalar(scale);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(index, dummy.matrix);
+  }
+
+  // Ships face where they're flying and bank into turns; in formation they face you and sway a little.
+  // Heading (fx, fy, fz) is in the playfield's three.js axes: x = u, y = h, z = -v.
+  let frameDt = 1 / 90;
+  function orient(e, t) {
+    if (e.fx === undefined) Object.assign(e, { px: e.u, ph: e.h, pv: e.v, fx: 0, fy: 0, fz: 1, yaw: 0, roll: 0 });
+    let dx = e.u - e.px, dy = e.h - e.ph, dz = -(e.v - e.pv);
+    e.px = e.u; e.ph = e.h; e.pv = e.v;
+    const len = Math.hypot(dx, dy, dz);
+    if (e.state === 'form' || e.state === 'hold' || len < 1e-5) { dx = Math.sin(t * 1.5 + (e.col ?? 0)) * 0.12; dy = 0; dz = 1; }
+    else { dx /= len; dy /= len; dz /= len; }
+    const k = Math.min(1, frameDt * 8); // smooth out jitter
+    e.fx = lerp(e.fx, dx, k); e.fy = lerp(e.fy, dy, k); e.fz = lerp(e.fz, dz, k);
+    const yaw = Math.atan2(e.fx, e.fz);
+    let turn = yaw - e.yaw;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn)); // wrap to -pi..pi
+    e.yaw = yaw;
+    e.roll = lerp(e.roll, clamp(-turn / frameDt * 0.15, -1, 1), k);
+  }
+
+  function sync() {
+    const t = S.time;
+    ship.visible = player.alive && (S.invuln <= 0 || Math.floor(t * 12) % 2 === 0);
+    ship.position.set(player.u, player.h, -player.v);
+    ship.rotation.z = player.bank;
+    const thrust = 1 + Math.abs(input.moveX) * 0.35;
+    for (const f of flames) f.scale.set(f.userData.size, f.userData.size, f.userData.size * thrust * (0.7 + Math.random() * 0.6));
+    shieldBall.visible = S.shield;
+    shieldBall.rotation.y = t * 2;
+    shieldBall.scale.setScalar(1 + Math.sin(t * 6) * 0.04);
+    S.muzzle -= frameDt;
+    if (ship.visible) {
+      for (const x of PLAYER_ENGINES) fx.glowSmall(player.u + x, player.h, player.v - 0.12, 0xff8a20, 0.9);
+      fx.glowBig(player.u, player.h, player.v, 0x3fb8ff, 0.3);
+      // muzzle flash, and the cannons glow in the power-up's colour while it lasts (blinking near the end)
+      const muzzles = S.power ? PLAYER_MUZZLES : [0];
+      const fwd = S.power ? 0.045 : 0.135;
+      if (S.muzzle > 0) for (const x of muzzles) fx.glowSmall(player.u + x, player.h - 0.01, player.v + fwd, 0xd8ffff, 1.6);
+      if (S.power && (S.powerTime > 2 || Math.floor(t * 8) % 2)) {
+        for (const x of PLAYER_MUZZLES) fx.glowSmall(player.u + x, player.h - 0.012, player.v + 0.04, POWERS[S.power].color, 0.8);
+      }
+    }
+
+    for (const m of Object.values(visuals)) m.count = 0;
+    for (const e of enemies) {
+      if (!visible(e)) continue;
+      const m = visuals[e.key];
+      orient(e, t);
+      dummy.position.set(e.u, 0.06 + e.h, -e.v);
+      dummy.lookAt(tmp.set(e.u + e.fx, 0.06 + e.h + e.fy, -e.v + e.fz));
+      dummy.rotateZ(e.roll);
+      if (SHIPS[e.key].spin) dummy.rotateY(t * SHIPS[e.key].spin);
+      dummy.scale.setScalar(1 + e.flash * 2);
+      dummy.updateMatrix();
+      m.setColorAt(m.count, e.hp < e.t.hp ? DAMAGED : WHITE);
+      m.setMatrixAt(m.count++, dummy.matrix);
+      fx.glowBig(e.u, 0.06 + e.h, e.v, e.t.color, e.key === 'F' ? 0.6 : 0.3);
+    }
+    shots.forEach((s, i) => { put(shotMesh, i, s.u, 0.05, s.v, 0, Math.atan2(-s.vu, 4.5)); fx.glowSmall(s.u, 0.05, s.v, 0x9ff6ff, 0.7); });
+    shotMesh.count = shots.length;
+    bombs.forEach((b, i) => { put(bombMesh, i, b.u, b.h, b.v, t * 5, t * 3); fx.glowSmall(b.u, b.h, b.v, 0xff4a3a, 0.9); });
+    bombMesh.count = bombs.length;
+    for (const m of Object.values(powerIcons)) m.count = 0;
+    powers.forEach((p, i) => {
+      const c = POWERS[p.kind].color, h = 0.08 + Math.sin(t * 4 + i) * 0.015;
+      const icon = powerIcons[p.kind];
+      put(icon, icon.count++, p.u, h, p.v, 0, Math.sin(t * 2 + i) * 0.6, 0); // faces you, rocking gently
+      put(ringMesh, i, p.u, h, p.v, 0.3, t * 3 + i, 0);
+      ringMesh.setColorAt(i, color.set(c));
+      put(beamMesh, i, p.u, 0, p.v);
+      beamMesh.setColorAt(i, color.set(c).multiplyScalar(0.3 + 0.1 * Math.sin(t * 6 + i)));
+      fx.glowBig(p.u, h, p.v, c, 0.7);
+    });
+    ringMesh.count = beamMesh.count = powers.length;
+    const tinted = [...Object.values(visuals), ringMesh, beamMesh];
+    for (const m of [...tinted, ...Object.values(powerIcons), shotMesh, bombMesh]) m.instanceMatrix.needsUpdate = true;
+    for (const m of tinted) m.instanceColor.needsUpdate = true;
+    fx.sync(t);
+  }
+
+  function drawBoard() {
+    const msg = S.mode === 'title' ? 'PRESS FIRE TO START'
+      : S.mode === 'gameover' ? 'GAME OVER - PRESS FIRE'
+        : S.banner > 0 ? S.bannerText : '';
+    const status = S.mode !== 'playing' ? 'MENU / ESC: OPTIONS'
+      : [S.shield ? 'SHIELD' : '', S.power ? `${POWERS[S.power].label} ${Math.ceil(S.powerTime)}` : ''].filter(Boolean).join('  ');
+    const key = `${S.score}|${S.hi}|${S.wave}|${S.lives}|${msg}|${status}`;
+    if (key === S.boardKey) return;
+    S.boardKey = key;
+    const { ctx: c, canvas } = board;
+    c.clearRect(0, 0, canvas.width, canvas.height);
+    c.fillStyle = 'rgba(4, 8, 32, 0.6)';
+    c.beginPath();
+    c.roundRect(8, 8, canvas.width - 16, canvas.height - 16, 28);
+    c.fill();
+    c.textBaseline = 'top';
+    c.font = 'bold 54px ui-monospace, Menlo, monospace';
+    c.fillStyle = '#7ff';
+    c.textAlign = 'left'; c.fillText(`SCORE ${S.score}`, 44, 32);
+    c.textAlign = 'center'; c.fillText(`WAVE ${S.wave}`, 512, 32);
+    c.textAlign = 'right'; c.fillText(`HI ${S.hi}`, 980, 32);
+    c.textAlign = 'left'; c.fillStyle = '#4af'; c.fillText('▲ '.repeat(Math.max(0, S.lives)), 44, 108);
+    c.textAlign = 'right'; c.fillStyle = '#9f9'; c.font = 'bold 36px ui-monospace, Menlo, monospace'; c.fillText(status, 980, 118);
+    c.textAlign = 'center'; c.fillStyle = '#ff6af0'; c.font = 'bold 46px ui-monospace, Menlo, monospace';
+    c.fillText(msg, 512, 178);
+    board.refresh();
+  }
+
+  // the scoreboard hangs above the far end, kept upright whatever the tilt
+  function placeBoard() {
+    board.mesh.position.set(0, 0.55, -(L + 0.35));
+    board.mesh.rotation.x = -THREE.MathUtils.degToRad(field.tilt);
+  }
+
+  // the title screen shows wave 1 flying in
+  startWave();
+  S.wave = 0;
+  S.normalCount = 0;
+
+  return {
+    update(dt) { frameDt = Math.max(dt, 1e-3); fx.step(dt); update(dt); placeBoard(); },
+    get joltOffset() { return S.jolt * 0.03 * Math.sin(S.time * 50); },
+    // stars cruise faster every wave (about 35 m/s by wave 10) with a surge as each new wave starts
+    get starSpeed() { return Math.min(50, 4 + Math.max(0, S.wave - 1) * 3.5) + S.warp * 12; },
+    get stress() { return S.stress; },
+    get state() { // read-only snapshot, for debugging and tests
+      return { mode: S.mode, wave: S.wave, score: S.score, lives: S.lives, bonus: S.bonus, power: S.power, shield: S.shield,
+        enemies: enemies.length, states: enemies.map((e) => e.state + (e.path?.diving ? '*' : '')).join(','), banner: S.banner > 0 ? S.bannerText : '' };
+    },
+    get counts() { return `enemies ${enemies.filter(visible).length}  particles ${fx.particleCount}  decor ${decorMesh.count}`; },
+  };
+}
