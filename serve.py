@@ -2,6 +2,7 @@
 """Dev server for the game, with caching off so edits show up on reload.
 
     python3 serve.py
+    python3 serve.py --manifest     # just write music/tracks.json, for static hosting (GitHub Pages)
 
 Serves http on :8000 and, if .certs/cert.pem + key.pem exist, https on :8443 (WebXR needs https).
 Listens on the LAN. Paths with a dot-segment (.certs, .git, ...) are never served; the only exception
@@ -114,6 +115,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 def server(port):
     return http.server.ThreadingHTTPServer(("0.0.0.0", port), functools.partial(Handler, directory=ROOT))
 
+
+import sys
+if "--manifest" in sys.argv:  # static hosts can't list folders, so write the list out as a file
+    with open(os.path.join(MUSIC, "tracks.json"), "wb") as f:
+        f.write(track_manifest())
+    print("wrote music/tracks.json:", {k: len(v) for k, v in json.loads(track_manifest()).items()})
+    sys.exit()
 
 servers = [server(HTTP_PORT)]
 print(f"http   http://localhost:{HTTP_PORT}/")

@@ -108,7 +108,7 @@ addEventListener('resize', () => {
 // --- menu: pauses the game; in front of you in both modes ------------------------------------------
 let paused = false;
 let starMotion = localStorage.getItem('neonSwarmStars') !== 'off';
-let showPerf = true;
+let showPerf = false; // P (or View on a controller) or the menu turns it on
 const menu = createMenu();
 scene.add(menu.mesh);
 const showcase = createShowcase();
