@@ -31,7 +31,10 @@ MUSIC = os.path.join(ROOT, "music")
 AUDIO_EXT = (".m4a", ".mp3", ".aac", ".wav", ".ogg", ".opus", ".flac", ".webm")
 mimetypes.add_type("audio/mp4", ".m4a")
 mimetypes.add_type("audio/ogg", ".opus")
-LOCAL_NAME = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True).stdout.strip() + ".local"
+try:  # this Mac's Bonjour name, for the https address it prints (scutil is macOS-only)
+    LOCAL_NAME = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True).stdout.strip() + ".local"
+except OSError:
+    LOCAL_NAME = "localhost"
 
 
 def track_manifest():
