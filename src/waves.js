@@ -139,11 +139,61 @@ export function returnPath(kind, from, slot, { L, head }) {
   return curve([V(slot.x, 0.6, L + 0.8), slot]); // 'top': reappear above the far end
 }
 
-// --- bonus stage: streams that fly through the field and leave --------------------------------------------
-export const BONUS_KINDS = ['cross', 'behind', 'figure8', 'spiralOut', 'cross'];
+// --- bonus stages: streams that fly through the field and leave --------------------------------------------
+// Five stages in turn (then round again, faster). Each group is a stream: path kind, side it starts from,
+// enemy type, how many, and mirror (half from each side at once, crossing). Groups follow each other.
+const g = (kind, side, type, count = 8, mirror = false) => ({ kind, side, type, count, mirror });
+export const BONUS_STAGES = [
+  { name: 'CROSSING', speed: 1.6, groups: [g('cross', -1, 'D'), g('behind', 1, 'R'), g('figure8', -1, 'D'), g('spiralOut', 1, 'R'), g('cross', -1, 'D')] },
+  { name: 'PINCER', speed: 1.6, groups: [g('pincer', -1, 'D', 8, true), g('zigzag', 1, 'S'), g('pincer', 1, 'R', 8, true), g('wave', -1, 'S'), g('pincer', -1, 'D', 8, true)] },
+  { name: 'CORKSCREW', speed: 1.7, groups: [g('helix', -1, 'R'), g('orbit', 1, 'S'), g('helix', 1, 'R'), g('orbit', -1, 'S'), g('helix', -1, 'F', 6)] },
+  { name: 'DOWNPOUR', speed: 1.5, groups: [g('rain', 1, 'm'), g('wave', -1, 'D'), g('rain', -1, 'm'), g('zigzag', 1, 'S'), g('rain', 1, 'm')] },
+  { name: 'GAUNTLET', speed: 1.4, groups: [g('zigzag', -1, 'A'), g('orbit', 1, 'R'), g('pincer', -1, 'A', 8, true), g('behind', 1, 'F', 6), g('wave', -1, 'D')] },
+];
+// which stage the nth bonus stage is (n from 1), and how much faster for each time round
+export function bonusStage(n) {
+  const k = (n - 1) % BONUS_STAGES.length, lap = Math.floor((n - 1) / BONUS_STAGES.length);
+  const st = BONUS_STAGES[k];
+  return { ...st, speed: st.speed * (1 + 0.08 * Math.min(lap, 4)) };
+}
+export const bonusNumber = (wave) => { let n = 0; for (let w = 1; w <= wave; w++) if (waveKind(w) === 'bonus') n++; return n; };
 
-export function bonusPath(kind, side, { L, HW, head }) {
+// j: the enemy's place in its stream (rain uses it for the column)
+export function bonusPath(kind, side, { L, HW, head }, j = 0) {
   switch (kind) {
+    case 'pincer': return curve([ // in from the side, cut across to the middle, curl and leave by the far corner
+      V(side * (HW + 0.5), 0.4, L * 0.9), V(side * 0.5, 0.15, L * 0.6), V(0, 0.12, L * 0.35),
+      V(-side * 0.35, 0.15, L * 0.5), V(side * 0.15, 0.2, L * 0.75), V(side * (HW + 0.6), 0.8, L + 0.4),
+    ]);
+    case 'zigzag': return curve([ // side to side down the field, out past the near corner
+      V(side * (HW + 0.4), 0.35, L * 0.9), V(-side * 0.6, 0.12, L * 0.72), V(side * 0.6, 0.12, L * 0.54),
+      V(-side * 0.6, 0.12, L * 0.36), V(side * 0.6, 0.12, L * 0.18), V(side * (HW + 0.7), 0.5, 0),
+    ]);
+    case 'wave': { // a sine wave straight across the middle of the field
+      const pts = [];
+      for (let i = 0; i <= 8; i++) pts.push(V(side * (HW + 0.5 - i * (2 * HW + 1) / 8), 0.14, L * 0.5 + Math.sin(i * 1.4) * 0.45));
+      return curve(pts);
+    }
+    case 'helix': { // a corkscrew from the far end down towards the player, then out to the side
+      const pts = [];
+      for (let i = 0; i <= 14; i++) {
+        const a = (i / 14) * Math.PI * 4 * side;
+        pts.push(V(Math.sin(a) * 0.5, 0.28 + Math.cos(a) * 0.16, L + 0.4 - i * (L * 0.8) / 14));
+      }
+      return curve([...pts, V(side * (HW + 0.7), 0.7, L * 0.15)]);
+    }
+    case 'orbit': { // drop in from above, circle the middle of the field once and a bit, leave over the far end
+      const pts = [V(side * 0.3, 1.2, L + 0.6)];
+      for (let i = 0; i <= 10; i++) {
+        const a = Math.PI + (i / 10) * Math.PI * 2.4 * side;
+        pts.push(V(Math.sin(a) * 0.65, 0.14, L * 0.52 + Math.cos(a) * 0.55));
+      }
+      return curve([...pts, V(-side * (HW + 0.6), 0.9, L + 0.5)]);
+    }
+    case 'rain': { // straight down out of the sky in columns across the field, then low and out over your head
+      const x = side * (-0.7 + (j % 8) * 0.2);
+      return curve([V(x, 1.8, L * 0.75), V(x, 0.5, L * 0.6), V(x, 0.12, L * 0.42), V(x, 0.12, L * 0.2), V(x * 0.8, head.y + 0.4, head.z - 0.5)]);
+    }
     case 'behind': return curve([
       V(head.x + side * 2, head.y + 1.2, head.z - 4), V(head.x + side * 0.8, head.y + 0.6, head.z - 0.4),
       V(side * 0.4, 0.15, L * 0.3), V(-side * 0.4, 0.15, L * 0.6), V(-side * (HW + 0.6), 0.8, L + 0.5),

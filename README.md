@@ -68,21 +68,21 @@ URL options: `?wave=5` starts at wave 5 (the first boss; `?wave=4` is a bonus st
 | Shield (green) | Absorbs one hit |
 | Invincible (gold star, rare) | 10 s: bombs fizzle and divers that hit you are destroyed |
 | Rapid fire (violet chevrons) | 12 s: twice the fire rate, on top of any weapon. Only drops after a 25 kill streak |
-| Homing missile (from wave 10) | Hold up to 3 (kept when you lose a life) and fire with X: it homes on the nearest enemy, or the boss's open weak point, and its blast damages everything nearby (3 damage at the centre, 1 at the edge) |
+| Homing missile (from wave 10) | Hold up to 5 (kept when you lose a life; 1 pickup in 10 holds two) and fire with X: it homes on the nearest enemy, or the boss's open weak point, and its blast damages everything nearby (3 damage at the centre, 1 at the edge) |
 | Laser (pink rod) | 8 s: hold fire for a piercing beam from each barrel (one, two or three), hitting everything in it. Only drops after a 50 kill streak |
 
 - **Kill streak**: kills since you last lost a life (a shield hit doesn't count), shown on the scoreboard from 10. The kill that reaches 25 drops rapid fire, the one that reaches 50 drops a laser, and from then on they're among the random drops until you die. Dying ends both.
 - Rapid fire and laser each stack up to 30 s, and work together (rapid fire makes the laser hit twice as often).
 - Weapon pickups stack: each adds its time, up to 40 s. Picking up the other weapon switches to it and keeps the time you had. Stars stack up to 20 s.
 - A **flawless** wave (cleared without being hit, shield hits included) is worth 500 × the wave count, plus 10 s of invincibility that starts when the next wave starts attacking.
-- A **perfect** bonus stage (all 40 hit) is worth 10,000 and an extra life.
+- A **perfect** bonus stage (every enemy hit) is worth 10,000 and an extra life.
 - Every **5th wave is a boss**: a blue shield around its core turns away every shot (and laser) until both weapon pods, marked with spinning red targets, are destroyed. Then the core's armour plates break off as it takes damage. Each boss adds to the last:
   - bosses 1–2: the dreadnought
   - 3–4: one pod is shielded too, until the other pod is destroyed
   - 5–6: the pods break away now and then, fly a loop down the field shooting at you, and re-attach
   - 7 and every boss after: the carrier, a larger ship with all of the above; destroy it and the dreadnought it carries breaks out of the wreck, and has to be beaten as well
   - `?wave=15`, `?wave=25` and `?wave=35` start at the first of each. It's worth 5,000 × the boss number, and it drops a star and two more power-ups.
-- Every **4th wave is a bonus stage**, except where it falls on a boss wave (e.g. wave 20).
+- Every **4th wave is a bonus stage**, except where it falls on a boss wave (e.g. wave 20). There are five, in turn: CROSSING, PINCER (mirrored streams crossing), CORKSCREW (spirals and orbits, flagships at the end), DOWNPOUR (minis raining down in columns) and GAUNTLET (armoured and flagships, 2 hits each). After the fifth they come round again, a little faster each time.
 - Extra lives also come at 20,000 points and then every 50,000. You can hold up to 6.
 
 ## Music

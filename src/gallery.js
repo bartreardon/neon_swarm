@@ -19,7 +19,7 @@ const ENTRIES = [
   ['star', 'Invincible', '10 s', 'Bombs fizzle and divers that hit you are destroyed.'],
   ['rapid', 'Rapid fire', '12 s', `Twice the fire rate, any weapon. Drops after a 25 kill streak.`],
   ['laser', 'Laser', '8 s', `Piercing beams from every barrel. Drops after a 50 kill streak.`],
-  ['missile', 'Homing missile', 'hold 3', 'From wave 10. Fire with X (or pinch with your other hand). Splash damage.'],
+  ['missile', 'Homing missile', 'hold 5', 'From wave 10. Fire with X (or pinch with your other hand). Splash damage. Some pickups hold two.'],
   ['boss', 'Dreadnought', 'boss 1-6', 'Core shielded until both pods die. Boss 3+: a shielded pod. 5+: pods detach.'],
   ['carrier', 'Carrier', 'boss 7+', 'Pods shield and detach. When it dies, the dreadnought inside breaks out.'],
 ];

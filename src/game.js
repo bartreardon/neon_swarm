@@ -7,7 +7,7 @@ import { createBoss } from './boss.js';
 import { SHIPS, shipMaterial, buildPlayer, buildMissile, PLAYER_MUZZLES, PLAYER_ENGINES, POWER_ICONS } from './ships.js';
 import {
   TYPES, LAYOUTS, COLS, waveKind, difficulty, slotPos,
-  ENTRY_KINDS, entryPath, divePath, returnPath, BONUS_KINDS, bonusPath, DEMO_KINDS, demoPath,
+  ENTRY_KINDS, entryPath, divePath, returnPath, bonusStage, bonusNumber, bonusPath, DEMO_KINDS, demoPath,
 } from './waves.js';
 
 // Gameplay is 2D in playfield coordinates (u across, v away from you, metres). h lifts things out of the
@@ -25,7 +25,7 @@ const POWERS = {
   // from wave 10: homing missiles you keep (up to 3, even through a lost life) and fire when you choose
   missile: { color: 0xff6a30, label: 'HOMING MISSILE', time: 0 },
 };
-const MISSILES_FROM_WAVE = 10, MAX_MISSILES = 3;
+const MISSILES_FROM_WAVE = 10, MAX_MISSILES = 5, DOUBLE_MISSILE_CHANCE = 0.1;
 const SPLASH = 0.32;
 // the player can move forwards and back within the first two rows of the grid (lines every 0.25 m);
 // it starts, and respawns, at the front of that
@@ -259,14 +259,17 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   function startBonus() {
     S.bonus = true;
     S.bonusHits = 0;
-    banner('BONUS STAGE', 2.5);
+    const stage = bonusStage(bonusNumber(S.wave));
+    banner(`BONUS STAGE  ${stage.name}`, 2.5);
     let n = 0;
-    BONUS_KINDS.forEach((kind, s) => {
-      const side = s % 2 ? 1 : -1;
-      for (let j = 0; j < 8; j++, n++) {
-        const e = makeEnemy(s % 2 ? 'R' : 'D', { delay: 2 + s * 3.2 + j * 0.18 });
+    stage.groups.forEach(({ kind, side, type, count, mirror }, s) => {
+      for (let j = 0; j < count; j++, n++) {
+        // mirrored streams send pairs, one from each side at the same moment
+        const from = mirror ? (j % 2 ? -side : side) : side;
+        const at = mirror ? Math.floor(j / 2) : j;
+        const e = makeEnemy(type, { delay: 2 + s * 3.2 + at * (kind === 'rain' ? 0.12 : 0.18) });
         e.launch = () => {
-          follow(e, bonusPath(kind, side, ctx()), () => { e.alive = false; }, { speed: 1.6 });
+          follow(e, bonusPath(kind, from, ctx(), j), () => { e.alive = false; }, { speed: stage.speed });
           if (j === 0 && kind === 'behind') sfx.whoosh(alivePos(e), 3);
         };
       }
@@ -293,7 +296,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     fx.explode(e.u, e.v, e.h, e.t.color, big ? 90 : 40, big ? 1.6 : 1);
     if (big) onBigBoom();
     sfx.explode(worldOf(e), big);
-    if (e.key === 'S') {
+    if (e.key === 'S' && !S.bonus) { // (not in a bonus stage: it would add targets to the count)
       for (const dir of [-1, 1]) startDive(makeEnemy('m', { u: e.u, v: e.v, h: e.h }), 'mini', dir);
     }
     // kill streak: reaching a mark drops its power-up there and then; past it, it's in the random drops too
@@ -566,15 +569,18 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       powers = powers.filter((p) => {
         if (!near(p, player, 0.14)) return p.v > -0.2;
         // weapons stack: a pickup adds its time (switching weapon keeps the time you had)
+        let label = POWERS[p.kind].label;
         if (p.kind === 'shield') S.shield = true;
         else if (p.kind === 'star') S.star = Math.min(MAX_STAR_TIME, S.star + POWERS.star.time);
         else if (p.kind === 'rapid' || p.kind === 'laser') S[p.kind] = Math.min(MAX_MOD_TIME, S[p.kind] + POWERS[p.kind].time);
         else if (p.kind === 'missile') {
-          if (S.missiles >= MAX_MISSILES) { S.score += 1000; banner('MISSILES FULL  +1000', 1.5); }
-          S.missiles = Math.min(MAX_MISSILES, S.missiles + 1);
+          const got = Math.random() < DOUBLE_MISSILE_CHANCE ? 2 : 1; // now and then a pickup holds two
+          if (S.missiles >= MAX_MISSILES) { S.score += 1000; label = 'MISSILES FULL  +1000'; }
+          else if (got === 2) label = 'MISSILES x2';
+          S.missiles = Math.min(MAX_MISSILES, S.missiles + got);
         }
         else { S.powerTime = Math.min(MAX_WEAPON_TIME, (S.power ? S.powerTime : 0) + POWERS[p.kind].time); S.power = p.kind; }
-        banner(POWERS[p.kind].label, 1.5);
+        banner(label, 1.5);
         fx.explode(p.u, p.v, 0.07, POWERS[p.kind].color, 40, 0.8);
         sfx.pickup();
         input.rumble(0.2, 0.4, 120);
