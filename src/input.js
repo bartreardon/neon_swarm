@@ -15,17 +15,15 @@ if (globalThis.addEventListener) {
 
 const KEY_ACTIONS = {
   start: ['Enter', 'Space'], pause: ['Escape'], perf: ['KeyP'], bench: ['KeyB'], stress: ['KeyT'],
-  recenter: ['KeyC'], muteMusic: ['KeyM'], reset: ['KeyR'], sfxVol: ['KeyV'],
+  recenter: ['KeyC'], muteMusic: ['KeyM'], sfxVol: ['KeyV'],
   // the play-again prompt: Space isn't an answer, so holding fire through a game over doesn't restart
   yes: ['KeyY', 'Enter'], no: ['KeyN'], missile: ['KeyX'],
-  tiltUp: ['BracketRight'], tiltDown: ['BracketLeft'], heightUp: ['Equal'], heightDown: ['Minus'],
-  farther: ['Period'], nearer: ['Comma'],
   up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], left: ['ArrowLeft'], right: ['ArrowRight'], back: ['Backspace'],
 };
 // Standard gamepad buttons: 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 7 RT, 8 View, 9 Menu, 12-15 d-pad up/down/left/right.
 // up/down/left/right (menu navigation) also come from the left stick, as edges.
 const PAD_ACTIONS = {
-  start: [0], pause: [9], back: [1], missile: [2], recenter: [3], perf: [8], tiltDown: [4], tiltUp: [5],
+  start: [0], pause: [9], back: [1], missile: [2], recenter: [3], perf: [8],
   yes: [3], no: [1], // Y and B on the play-again prompt (A fires, so it isn't an answer)
   up: [12], down: [13], left: [14], right: [15],
 };

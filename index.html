@@ -9,6 +9,7 @@
     canvas { display: block; width: 100vw !important; height: 100vh !important; cursor: grab; }
     pre { position: fixed; left: 8px; margin: 0; pointer-events: none; white-space: pre; }
     #perf { top: 8px; padding: 8px 10px; background: rgba(0, 0, 0, .65); color: #8ff; font-size: 12px; line-height: 1.4; border-radius: 6px; }
+    #VRButton { top: 12px !important; bottom: auto !important; left: auto !important; right: 12px !important; } /* not over the help text */
     #help { bottom: 8px; color: #7a9; font-size: 11px; line-height: 1.4; opacity: .85; }
   </style>
   <script type="importmap">
@@ -17,9 +18,9 @@
 </head>
 <body>
   <pre id="perf" style="display: none"></pre>
-  <pre id="help">Move ←→↑↓ or WASD · Fire Space · Missile X · Start Enter · Menu Esc (music, jukebox, enemy guide, layout)     Xbox: stick/d-pad move · A fire · X missile · Menu button: menu
+  <pre id="help">Move ←→↑↓ or WASD · Fire Space · Missile X · Start Enter · Menu Esc (music, jukebox, enemy guide, settings)     Xbox: stick/d-pad move · A fire · X missile · Menu button: menu
 Drag mouse to look (double-click or C resets) · F fullscreen · M mute music · click menu rows · P perf · B stereo bench · T stress level
-Playfield: [ ] tilt · - = height · , . distance · R reset layout</pre>
+Playfield height, distance and tilt: Menu → Settings</pre>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

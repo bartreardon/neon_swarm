@@ -41,17 +41,13 @@ The CA's private key lives in `~/Library/Application Support/mkcert`. Anything h
 | Recenter (VR), reset view (desktop) | C | Y |
 | Fullscreen (desktop) | F | |
 | Mute music | M | (menu) |
-| Star motion on/off | (menu) | (menu) |
-| Playfield tilt | `[` `]` | LB / RB |
-| Playfield height | `-` `=` | (menu) |
-| Playfield distance | `,` `.` | (menu) |
-| Reset playfield | R | (menu) |
+| Playfield height, distance, tilt; star motion | Menu → Settings | Menu → Settings |
 | Music / effects volume | (menu) / V | (menu) |
 | Perf readout | P | View |
 | Stereo bench | B | |
 | Stress level 0–4 | T | |
 
-The menu has the volumes, a **jukebox** that plays any track on its own, an **enemy guide** that shows every enemy and power-up up close with its points, the playfield layout, and (in VR) Exit VR.
+The menu has the volumes, a **jukebox** that plays any track on its own, an **enemy guide** that shows every enemy and power-up up close with its points, and (in VR) Exit VR. **Settings** holds the playfield height, distance and tilt, view reset, star motion and the perf panel. They're only in the menu so nothing can move the playfield during a game.
 
 **Hands only (VR):** no controller needed. Pinch anywhere to fire, and keep pinching while you move your hand left and right to steer, like dragging on a trackpad. Moving your hand towards or away from you moves the ship forwards and back. While steering, pinch with your other hand to fire a homing missile. Pinch on the title screen to start. To open the menu, look at the MENU button by the near left corner of the playfield and pinch; in the menu, look at a row and pinch. A controller or keyboard is still the better way to play.
 

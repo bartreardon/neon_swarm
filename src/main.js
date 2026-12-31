@@ -119,14 +119,26 @@ const onOff = (v) => (v ? 'on' : 'off');
 
 const mainPage = {
   title: () => (game.state.mode === 'playing' ? 'PAUSED' : 'NEON SWARM'),
+  items: () => [
+    { label: game.state.mode === 'playing' ? 'Resume' : 'Back to title', onSelect: () => setPaused(false) },
+    { label: 'Music volume', value: pct(volumes().music), onAdjust: (d) => stepVolume('music', d) },
+    { label: 'Effects volume', value: pct(volumes().sfx), onAdjust: (d) => { stepVolume('sfx', d); sfx.blip(); } },
+    { label: 'Jukebox', value: '>', onSelect: () => menu.push(jukeboxPage) },
+    { label: 'Enemy guide', value: '>', onSelect: () => menu.push(guidePage) },
+    { label: 'Settings', value: '>', onSelect: () => menu.push(settingsPage) },
+    renderer.xr.isPresenting && { label: 'Exit VR', onSelect: () => renderer.xr.getSession()?.end() },
+  ].filter(Boolean),
+  footer: () => (renderer.xr.isPresenting
+    ? 'A or pinch: select   B: back   left/right: change\nMenu: resume   Y: recenter'
+    : 'Enter or click: select   Backspace: back   arrows: move, change\nEsc: resume   drag to look around, double-click to reset'),
+};
+
+// Display settings live only here, so nothing knocks the playfield around mid-game
+const settingsPage = {
+  title: 'SETTINGS',
   items: () => {
     const L = view.layout;
     return [
-      { label: game.state.mode === 'playing' ? 'Resume' : 'Back to title', onSelect: () => setPaused(false) },
-      { label: 'Music volume', value: pct(volumes().music), onAdjust: (d) => stepVolume('music', d) },
-      { label: 'Effects volume', value: pct(volumes().sfx), onAdjust: (d) => { stepVolume('sfx', d); sfx.blip(); } },
-      { label: 'Jukebox', value: '>', onSelect: () => menu.push(jukeboxPage) },
-      { label: 'Enemy guide', value: '>', onSelect: () => menu.push(guidePage) },
       { label: 'Playfield height', value: L.height, onAdjust: (d) => view.adjust(d > 0 ? 'heightUp' : 'heightDown') },
       { label: 'Playfield distance', value: L.distance, onAdjust: (d) => view.adjust(d > 0 ? 'farther' : 'nearer') },
       { label: 'Playfield tilt', value: L.tilt, onAdjust: (d) => view.adjust(d > 0 ? 'tiltUp' : 'tiltDown') },
@@ -134,12 +146,9 @@ const mainPage = {
       { label: 'Reset layout', onSelect: () => view.adjust('reset') },
       { label: 'Star motion', value: onOff(starMotion), onAdjust: toggleStars },
       { label: 'Perf panel', value: onOff(showPerf), onAdjust: () => { showPerf = !showPerf; } },
-      renderer.xr.isPresenting && { label: 'Exit VR', onSelect: () => renderer.xr.getSession()?.end() },
-    ].filter(Boolean);
+    ];
   },
-  footer: () => (renderer.xr.isPresenting
-    ? 'A or pinch: select   B: back   left/right: change\nMenu: resume   Y: recenter'
-    : 'Enter or click: select   Backspace: back   arrows: move, change\nEsc: resume   drag to look around, double-click to reset'),
+  footer: () => `Saved separately for ${renderer.xr.isPresenting ? 'VR' : 'desktop'}.\nleft/right: change   ${renderer.xr.isPresenting ? 'B' : 'Backspace'}: back`,
 };
 
 const catName = { level: 'LEVEL', boss: 'BOSS ', menu: 'MENU ', gameover: 'OVER ' };
@@ -330,7 +339,6 @@ function drawPerf(now) {
 }
 
 // --- controls outside the game itself -------------------------------------------------------------
-const LAYOUT_ACTIONS = ['tiltUp', 'tiltDown', 'heightUp', 'heightDown', 'farther', 'nearer', 'reset'];
 const MENU_ACTIONS = ['up', 'down', 'left', 'right', 'start', 'back'];
 
 function handleActions() {
@@ -347,7 +355,6 @@ function handleActions() {
   if (a.has('stars')) toggleStars();
   if (a.has('muteMusic')) { toggleMute('music'); sfx.blip(); }
   if (a.has('sfxVol')) { cycleVolume('sfx'); sfx.blip(); }
-  for (const act of LAYOUT_ACTIONS) if (a.has(act)) view.adjust(act);
 }
 
 // --- main loop -----------------------------------------------------------------------------------
