@@ -176,7 +176,7 @@ addEventListener('resize', () => {
 // --- menu: pauses the game; in front of you in both modes ------------------------------------------
 let paused = false;
 let starMotion = localStorage.getItem('neonSwarmStars') !== 'off';
-let showPerf = false; // P (or View on a controller) or the menu turns it on
+let showPerf = false; // P (or View / Create on a controller) or the menu turns it on
 const menu = createMenu();
 scene.add(menu.mesh);
 const showcase = createShowcase();
@@ -200,7 +200,7 @@ const mainPage = {
     renderer.xr.isPresenting && { label: 'Exit VR', onSelect: () => renderer.xr.getSession()?.end() },
   ].filter(Boolean),
   footer: () => (renderer.xr.isPresenting
-    ? 'A or pinch: select   B: back   left/right: change\nMenu: resume   Y: recenter'
+    ? `${input.label('south')} or pinch: select   ${input.label('east')}: back   left/right: change\n${input.label('menu')}: resume   ${input.label('north')}: recenter`
     : menu.dom ? 'Tap a row to choose, ◀ ▶ to change.\nBACK (top left) goes back; on this page it resumes.'
     : 'Enter or click: select   Backspace: back   arrows: move, change\nEsc: resume   drag to look around, double-click to reset'),
 };
@@ -456,7 +456,7 @@ function handleActions() {
 }
 
 // --- main loop -----------------------------------------------------------------------------------
-let last = performance.now();
+let last = performance.now(), padHelpStyle = '';
 let starSpeed = 0, lastMenuDraw = 0;
 renderer.setAnimationLoop((time, frame) => {
   const now = performance.now();
@@ -468,6 +468,11 @@ renderer.setAnimationLoop((time, frame) => {
   input.update();
   hands.flush(input);
   touch.flush(input);
+  if (input.padStyle !== padHelpStyle) { // the help line names the buttons of the controller you're holding
+    padHelpStyle = input.padStyle;
+    const L = (p) => input.label(p), el = document.getElementById('padhelp');
+    if (el) el.textContent = `${{ none: 'Controller', xbox: 'Controller', playstation: 'PlayStation', nintendo: 'Switch' }[padHelpStyle]}: stick/d-pad move · ${L('south')} fire · ${L('west')} missile · ${L('menu')}: menu`;
+  }
   const flat = touch.enabled && !renderer.xr.isPresenting; // phones and tablets: HTML menu, scoreboard on the screen
   menu.setDom(flat);
   if (flat !== game.flatHud) {

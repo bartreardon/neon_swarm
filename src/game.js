@@ -854,29 +854,35 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     halo.position.z = 0.002;
     group.add(halo);
     const prompt = createPanel(1024, 160, 1.0, 0.156);
-    const p = prompt.ctx;
-    p.textAlign = 'center';
-    p.textBaseline = 'middle';
-    p.shadowColor = '#3cf0ff';
-    p.shadowBlur = 14;
-    p.fillStyle = '#bff8ff';
-    p.font = 'bold 84px ui-monospace, Menlo, monospace';
-    p.fillText('PLAY AGAIN?  Y / N', 512, 62, 990);
-    p.shadowBlur = 0;
-    p.fillStyle = '#7fb8c8';
-    p.font = '34px ui-monospace, Menlo, monospace';
-    p.fillText('controller: Y yes   B no', 512, 134, 990);
-    prompt.refresh();
+    // redrawn when the controller changes, so the button names match the one in your hands
+    const drawPrompt = () => {
+      const p = prompt.ctx;
+      p.clearRect(0, 0, 1024, 160);
+      p.textAlign = 'center';
+      p.textBaseline = 'middle';
+      p.shadowColor = '#3cf0ff';
+      p.shadowBlur = 14;
+      p.fillStyle = '#bff8ff';
+      p.font = 'bold 84px ui-monospace, Menlo, monospace';
+      p.fillText('PLAY AGAIN?  Y / N', 512, 62, 990);
+      p.shadowBlur = 0;
+      p.fillStyle = '#7fb8c8';
+      p.font = '34px ui-monospace, Menlo, monospace';
+      p.fillText(`controller: ${input.label?.('north') ?? 'Y'} yes   ${input.label?.('east') ?? 'B'} no`, 512, 134, 990);
+      prompt.refresh();
+    };
+    drawPrompt();
     prompt.mesh.position.set(0, -0.27, 0.01);
     group.add(prompt.mesh);
     group.visible = false;
     root.add(group);
-    return { group, prompt: prompt.mesh, front: group.children[colours.length - 1], halo };
+    return { group, prompt: prompt.mesh, drawPrompt, padStyle: input.padStyle, front: group.children[colours.length - 1], halo };
   })();
 
   function placeOverSign(dt) {
     const show = S.mode === 'gameover';
     overSign.group.visible = show;
+    if (show && overSign.padStyle !== input.padStyle) { overSign.padStyle = input.padStyle; overSign.drawPrompt(); }
     S.overT = show ? S.overT + dt : 0;
     if (!show) return;
     const t = S.overT;

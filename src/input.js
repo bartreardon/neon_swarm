@@ -1,4 +1,5 @@
-// Keyboard + gamepad (standard mapping, e.g. Xbox controller) merged into one state, polled once per frame.
+// Keyboard + gamepad (the browser's standard mapping: Xbox, PlayStation, Switch Pro and most others) merged
+// into one state, polled once per frame.
 const held = new Set();
 const tapped = new Set();
 const NO_SCROLL = ['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
@@ -20,7 +21,8 @@ const KEY_ACTIONS = {
   yes: ['KeyY', 'Enter'], no: ['KeyN'], missile: ['KeyX'],
   up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], left: ['ArrowLeft'], right: ['ArrowRight'], back: ['Backspace'],
 };
-// Standard gamepad buttons: 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 7 RT, 8 View, 9 Menu, 12-15 d-pad up/down/left/right.
+// Standard gamepad buttons by position: 0 bottom, 1 right, 2 left, 3 top face button, 4 LB, 5 RB, 7 RT, 8 View, 9 Menu,
+// 12-15 d-pad up/down/left/right. What they're called depends on the controller: see LABELS.
 // up/down/left/right (menu navigation) also come from the left stick, as edges.
 const PAD_ACTIONS = {
   start: [0], pause: [9], back: [1], missile: [2], recenter: [3], perf: [8],
@@ -29,6 +31,16 @@ const PAD_ACTIONS = {
 };
 const STICK = { left: [0, -1], right: [0, 1], up: [1, -1], down: [1, 1] }; // action: [axis, direction]
 let stickHeld = {};
+
+// button names as printed on each family of controller, for on-screen hints (positions as above)
+const LABELS = {
+  xbox: { south: 'A', east: 'B', west: 'X', north: 'Y', menu: 'Menu', view: 'View' },
+  playstation: { south: '✕', east: '○', west: '□', north: '△', menu: 'Options', view: 'Create' },
+  nintendo: { south: 'B', east: 'A', west: 'Y', north: 'X', menu: '+', view: '−' },
+};
+// (Xbox first: a PS4 pad calls itself just "Wireless Controller", which an Xbox one's name also contains)
+const padStyleOf = (id) => (/xbox|045e/i.test(id) ? 'xbox' : /dualsense|dualshock|playstation|054c|wireless controller/i.test(id) ? 'playstation'
+  : /pro controller|nintendo|057e|joy-con/i.test(id) ? 'nintendo' : 'xbox');
 
 let prevButtons = [];
 let pad = null;
@@ -39,6 +51,13 @@ export const input = {
   fire: false,
   actions: new Set(),
   padId: 'none',
+  padStyle: 'none', // 'xbox' (also anything unrecognised), 'playstation', 'nintendo', or 'none' with no controller
+  // a button's name for hints, e.g. label('south') is A, ✕ or B; with no controller, both common names (A/✕)
+  label(pos) {
+    if (this.padStyle !== 'none') return LABELS[this.padStyle][pos];
+    const x = LABELS.xbox[pos], p = LABELS.playstation[pos];
+    return x === p ? x : `${x}/${p}`;
+  },
   // set each frame by the VR hand tracking: u = where the pinching hand wants the ship (or null), pinch = firing
   hand: { u: null, v: null, pinch: false },
   touch: { x: 0, y: 0, fire: false }, // the on-screen stick and fire button
@@ -82,6 +101,7 @@ export const input = {
 
     prevButtons = pad ? pad.buttons.map((b) => b.pressed) : [];
     this.padId = pad ? pad.id : 'none';
+    this.padStyle = pad ? padStyleOf(pad.id) : 'none';
     tapped.clear();
   },
 

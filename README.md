@@ -29,23 +29,25 @@ The CA's private key lives in `~/Library/Application Support/mkcert`. Anything h
 
 ## Controls
 
-| | Keyboard | Xbox controller |
+| | Keyboard | Controller (Xbox / PlayStation) |
 |---|---|---|
 | Move | ←/→ or A/D, and ↑/↓ or W/S forwards and back (within the first two rows) | left stick / d-pad |
-| Fire | Space | A or RT |
-| Homing missile (from wave 10) | X | X |
-| Start / resume | Enter / Space | A |
-| Menu (pauses) | Esc | Menu |
-| Menu: move / change / select / back | arrows, Enter, Backspace (or click) | d-pad or stick, A, B |
-| Play again? (after game over) | Y or Enter / N | Y / B |
-| Recenter (VR), reset view (desktop) | C | Y |
+| Fire | Space | A / ✕, or RT / R2 |
+| Homing missile (from wave 10) | X | X / □ |
+| Start / resume | Enter / Space | A / ✕ |
+| Menu (pauses) | Esc | Menu / Options |
+| Menu: move / change / select / back | arrows, Enter, Backspace (or click) | d-pad or stick, A / ✕, B / ○ |
+| Play again? (after game over) | Y or Enter / N | Y / △ yes, B / ○ no |
+| Recenter (VR), reset view (desktop) | C | Y / △ |
 | Fullscreen (desktop) | F | |
 | Mute music | M | (menu) |
 | Playfield height, distance, tilt; star motion | Menu → Settings | Menu → Settings |
 | Music / effects volume | (menu) / V | (menu) |
-| Perf readout | P | View |
+| Perf readout | P | View / Create |
 | Stereo bench | B | |
 | Stress level 0–4 | T | |
+
+Any controller the browser supports works, by button position: bottom face button fires, left fires a missile, and so on. On-screen hints use the names printed on the controller you're holding (Xbox, PlayStation or Switch Pro letters; others get the Xbox names).
 
 The menu has the volumes, a **jukebox** that plays any track on its own, an **enemy guide** that shows every enemy and power-up up close with its points, and (in VR) Exit VR. **Settings** holds the playfield height, distance and tilt, view reset, star motion and the perf panel. They're only in the menu so nothing can move the playfield during a game.
 
