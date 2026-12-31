@@ -26,9 +26,17 @@ const CSS = `
 #touch .missile { width: 84px; height: 84px; border-radius: 50%; padding: 0; color: #ffb38a; border-color: rgba(255, 138, 80, .75); display: none; }
 #touch .prompt { left: 50%; transform: translateX(-50%); bottom: calc(22% + env(safe-area-inset-bottom)); display: none; gap: 18px; pointer-events: none; }
 #touch .prompt button { position: static; font-size: 18px; padding: 14px 22px; }
+#touch .entry { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(6% + env(safe-area-inset-bottom));
+  display: none; gap: 12px; align-items: center; pointer-events: auto; background: rgba(4, 8, 32, .75); border-radius: 16px; padding: 8px 12px; }
+#touch .entry .col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#touch .entry button { position: static; width: 58px; height: 44px; padding: 0; font-size: 20px; }
+#touch .entry .letter { width: 58px; height: 58px; display: flex; align-items: center; justify-content: center;
+  font: bold 38px ui-monospace, Menlo, monospace; color: #bff8ff; border-radius: 10px; }
+#touch .entry .letter.on { background: rgba(60, 240, 255, .25); color: #fff; }
+#touch .entry .ok { width: 76px; height: 76px; font-size: 22px; color: #ff9af5; border-color: rgba(255, 106, 240, .7); }
 `;
 
-export function createTouch({ input, onFullscreen }) {
+export function createTouch({ input, onFullscreen, onEntry }) {
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.append(style);
@@ -40,6 +48,7 @@ export function createTouch({ input, onFullscreen }) {
     <button class="missile">MSL</button>
     <button class="menu">MENU</button>
     <button class="full" aria-label="Full screen">⛶</button>
+    <div class="entry">${[0, 1, 2].map((k) => `<div class="col"><button data-k="${k}" data-d="1">▲</button><div class="letter"></div><button data-k="${k}" data-d="-1">▼</button></div>`).join('')}<button class="ok">OK</button></div>
     <div class="prompt" style="position:absolute"><button class="yes">PLAY AGAIN</button><button class="no">NO</button></div>`;
   document.body.append(root);
   const $ = (s) => root.querySelector(s);
@@ -135,6 +144,11 @@ export function createTouch({ input, onFullscreen }) {
   tapButton(missileBtn, 'missile');
   tapButton($('.yes'), 'yes');
   tapButton($('.no'), 'no');
+  // initials entry: ▲/▼ change a letter, tapping a letter selects it, OK finishes
+  const entryBox = $('.entry'), letterEls = [...root.querySelectorAll?.('.entry .letter') ?? []];
+  for (const b of root.querySelectorAll?.('.entry button[data-k]') ?? []) b.addEventListener('pointerdown', (e) => { e.preventDefault(); onEntry?.(+b.dataset.k, +b.dataset.d); });
+  letterEls.forEach((el, k) => el.addEventListener('pointerdown', () => onEntry?.(k, 0)));
+  $('.ok').addEventListener('pointerdown', (e) => { e.preventDefault(); onEntry?.(3, 0); });
   const fullBtn = $('.full');
   if (onFullscreen) fullBtn.addEventListener('click', onFullscreen); // a click: browsers only allow fullscreen from one
   else fullBtn.style.display = 'none';
@@ -167,7 +181,7 @@ export function createTouch({ input, onFullscreen }) {
       layout();
     },
     // once per frame: what to show, from the game's state
-    update({ xr, menu, playing, missiles, prompting }) {
+    update({ xr, menu, playing, missiles, prompting, entering = false, entry = null }) {
       const show = wanted && !xr;
       if (show !== shown) {
         shown = show;
@@ -180,7 +194,9 @@ export function createTouch({ input, onFullscreen }) {
       menuOpen = menu;
       menuBtn.textContent = menu ? 'BACK' : 'MENU';
       // the controls step aside while the menu is up, so taps reach it
-      const controls = !menu && !prompting;
+      const controls = !menu && !prompting && !entering;
+      entryBox.style.display = entry && !menu ? 'flex' : 'none';
+      if (entry) letterEls.forEach((el, k) => { el.textContent = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[entry.letters[k]]; el.classList.toggle('on', entry.pos === k); });
       zoneA.style.display = zoneB.style.display = controls ? '' : 'none';
       if (!controls && (stickId !== null || firing.size)) releaseAll();
       missileBtn.style.display = controls && playing && missiles > 0 ? 'block' : 'none';

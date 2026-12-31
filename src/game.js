@@ -4,6 +4,7 @@ import { createFx } from './fx.js';
 import { sfx } from './audio.js';
 import { opts } from './config.js';
 import { createBoss } from './boss.js';
+import { scores, createEntry, LETTERS } from './scores.js';
 import { SHIPS, shipMaterial, buildPlayer, buildMissile, PLAYER_MUZZLES, PLAYER_ENGINES, POWER_ICONS } from './ships.js';
 import {
   TYPES, LAYOUTS, COLS, waveKind, difficulty, slotPos,
@@ -113,7 +114,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
 
   // --- state ------------------------------------------------------------------------------------
   const S = {
-    mode: 'title', score: 0, hi: +localStorage.getItem('neonSwarmHi') || 0, lives: 3, wave: 0, normalCount: 0,
+    mode: 'title', score: 0, hi: scores.best, entry: null, entryRank: 0, lastRank: 0, attractT: 0, lives: 3, wave: 0, normalCount: 0,
     time: 0, cooldown: 0, respawn: 0, demoT: 2, overT: 0, invuln: 0, diveTimer: 2, fireTimer: 3, nextWave: 0, waveDone: false,
     banner: 0, bannerText: '', lock: 0, muzzle: 0, star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT, jolt: 0, warp: 0, sway: 0,
     bonus: false, bonusHits: 0, bonusTotal: 0,
@@ -414,9 +415,23 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       S.respawn = 1.6;
     } else {
       S.mode = 'gameover';
-      S.lock = 1.5; // "GAME OVER" on its own for a moment, then the prompt
-      if (S.score > S.hi) { S.hi = S.score; localStorage.setItem('neonSwarmHi', S.hi); }
+      S.lock = 1.5; // "GAME OVER" on its own for a moment, then initials (if it made the table), then the prompt
+      S.entryRank = scores.rankOf(S.score);
+      S.entry = S.entryRank ? createEntry() : null;
+      S.lastRank = 0;
+      S.hi = Math.max(S.hi, S.score);
     }
+  }
+
+  function finishEntry() {
+    const name = S.entry.initials;
+    S.lastRank = scores.add(name, S.score, S.wave);
+    S.entry = null;
+    S.hi = scores.best;
+    S.lock = 0.6; // so the press that chose OK doesn't also answer the prompt
+    banner(`#${S.lastRank}  ${name}`, 3);
+    sfx.pickup();
+    drawTable();
   }
 
   // --- per-frame update -------------------------------------------------------------------------
@@ -429,7 +444,10 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     S.sway = Math.sin(S.time * 0.6) * 0.12;
     const playing = S.mode === 'playing';
 
-    if (S.mode === 'gameover') { // PLAY AGAIN? Y / N
+    if (S.mode === 'gameover' && S.entry) { // NEW HIGH SCORE: initials first
+      if (S.lock <= 0) S.entry.handle(input.actions, input.typed ?? []);
+      if (S.entry.done) finishEntry();
+    } else if (S.mode === 'gameover') { // PLAY AGAIN? Y / N
       if (S.lock <= 0 && input.actions.has('yes')) newGame();
       else if (S.lock <= 0 && input.actions.has('no')) toTitle();
     } else if (input.actions.has('start') && !playing && S.lock <= 0) newGame();
@@ -879,6 +897,90 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     return { group, prompt: prompt.mesh, drawPrompt, padStyle: input.padStyle, front: group.children[colours.length - 1], halo };
   })();
 
+  // the initials entry, under the GAME OVER words: ▲ letter ▼ for each of three, and OK
+  const ENTRY_X = [300, 440, 580], OK_X = 790, EH = 340;
+  const entryPanel = createPanel(1024, EH, 1.0, EH / 1024);
+  entryPanel.mesh.position.set(0, -0.36, 0.012);
+  entryPanel.mesh.visible = false;
+  overSign.group.add(entryPanel.mesh);
+  let entryKey = '';
+  function drawEntry() {
+    const E = S.entry, key = `${E.letters}|${E.pos}|${S.entryRank}`;
+    if (key === entryKey) return;
+    entryKey = key;
+    const c = entryPanel.ctx;
+    c.clearRect(0, 0, 1024, EH);
+    c.fillStyle = 'rgba(4, 8, 32, 0.8)';
+    c.beginPath(); c.roundRect(6, 6, 1012, EH - 12, 28); c.fill();
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = '#ffd23a'; c.font = 'bold 52px ui-monospace, Menlo, monospace';
+    c.fillText(`NEW HIGH SCORE  #${S.entryRank}`, 512, 50, 980);
+    ENTRY_X.forEach((x, k) => {
+      const on = E.pos === k;
+      c.fillStyle = on ? '#9f9' : '#3a7a5a'; c.font = 'bold 46px ui-monospace, Menlo, monospace';
+      c.fillText('▲', x, 112); c.fillText('▼', x, 296);
+      if (on) { c.fillStyle = 'rgba(60, 240, 255, 0.22)'; c.fillRect(x - 58, 145, 116, 118); }
+      c.fillStyle = on ? '#fff' : '#bff8ff'; c.font = 'bold 112px ui-monospace, Menlo, monospace';
+      c.fillText(LETTERS[E.letters[k]], x, 207);
+    });
+    const ok = E.pos === 3;
+    if (ok) { c.fillStyle = 'rgba(60, 240, 255, 0.22)'; c.fillRect(OK_X - 90, 155, 180, 104); }
+    c.fillStyle = ok ? '#fff' : '#ff6af0'; c.font = 'bold 66px ui-monospace, Menlo, monospace';
+    c.fillText('OK', OK_X, 208);
+    entryPanel.refresh();
+  }
+  // a click or pinch on the entry panel, at uv: ▲/▼ change that letter, the letter selects it, OK finishes
+  function entryPoint(uv) {
+    const E = S.entry;
+    if (!E || S.lock > 0) return;
+    const x = uv.x * 1024, y = (1 - uv.y) * EH;
+    if (Math.abs(x - OK_X) < 100 && y > 130 && y < 290) { E.select(3); return; }
+    const k = ENTRY_X.findIndex((cx) => Math.abs(x - cx) < 68);
+    if (k < 0) return;
+    if (y < 150) E.change(k, 1); else if (y > 262) E.change(k, -1); else E.select(k);
+  }
+
+  // the table, floating over the grid now and then on the title screen (arcade attract mode)
+  const TH = 720;
+  const tablePanel = createPanel(1024, TH, 1.3, 1.3 * TH / 1024);
+  tablePanel.mesh.visible = false;
+  root.add(tablePanel.mesh);
+  function drawTable() {
+    const c = tablePanel.ctx, t = scores.table;
+    c.clearRect(0, 0, 1024, TH);
+    c.fillStyle = 'rgba(4, 8, 32, 0.82)';
+    c.beginPath(); c.roundRect(6, 6, 1012, TH - 12, 32); c.fill();
+    c.strokeStyle = '#3cf0ff'; c.lineWidth = 4; c.stroke();
+    c.textBaseline = 'middle';
+    c.textAlign = 'center'; c.fillStyle = '#ff6af0'; c.font = 'bold 64px ui-monospace, Menlo, monospace';
+    c.fillText('HIGH SCORES', 512, 70);
+    c.font = 'bold 44px ui-monospace, Menlo, monospace';
+    if (!t.length) { c.fillStyle = '#9fdfff'; c.fillText('NO SCORES YET', 512, 360); }
+    t.forEach((e, i) => {
+      const y = 150 + i * 56;
+      c.fillStyle = i + 1 === S.lastRank ? '#ffd23a' : i === 0 ? '#ffffff' : '#9fdfff'; // your new entry stands out
+      c.textAlign = 'right'; c.fillText(`${i + 1}.`, 210, y);
+      c.textAlign = 'left'; c.fillText(e.n, 260, y);
+      c.textAlign = 'right'; c.fillText(String(e.s), 760, y);
+      c.fillStyle = '#4a9fb8'; c.fillText(e.w ? `W${e.w}` : '', 920, y);
+    });
+    tablePanel.refresh();
+  }
+  drawTable();
+  // on the title screen: the demo for 12 s, then the table for 8 s, round and round
+  function placeTable(dt) {
+    const title = S.mode === 'title';
+    S.attractT = title ? S.attractT + dt : 0;
+    const k = S.attractT % 20 - 12;
+    const show = title && k > 0;
+    tablePanel.mesh.visible = show;
+    if (!show) return;
+    const pop = Math.min(1, k / 0.4) * Math.min(1, (8 - k) / 0.4); // grows in, shrinks away
+    tablePanel.mesh.scale.setScalar(Math.max(0.01, pop));
+    tablePanel.mesh.position.set(0, 0.55 + Math.sin(S.time * 1.2) * 0.02, -L * 0.5);
+    tablePanel.mesh.rotation.set(-THREE.MathUtils.degToRad(field.tilt), 0, 0);
+  }
+
   function placeOverSign(dt) {
     const show = S.mode === 'gameover';
     overSign.group.visible = show;
@@ -891,7 +993,10 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     overSign.group.position.set(0, 0.42 + Math.sin(t * 1.4) * 0.025, -L * 0.42);
     overSign.group.rotation.set(-THREE.MathUtils.degToRad(field.tilt), Math.sin(t * 0.6) * 0.12, Math.sin(t * 0.9) * 0.02);
     overSign.halo.material.opacity = 0.25 + Math.sin(t * 3) * 0.12;
-    overSign.prompt.visible = S.lock <= 0;
+    const entering = !!S.entry && S.lock <= 0;
+    overSign.prompt.visible = S.lock <= 0 && !S.entry;
+    entryPanel.mesh.visible = entering;
+    if (entering) drawEntry();
   }
 
   function placeBoard() {
@@ -913,7 +1018,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   toTitle();
 
   return {
-    update(dt) { frameDt = Math.max(dt, 1e-3); fx.step(dt); update(dt); placeBoard(); placeOverSign(dt); },
+    update(dt) { frameDt = Math.max(dt, 1e-3); fx.step(dt); update(dt); placeBoard(); placeOverSign(dt); placeTable(dt); },
     get joltOffset() { return S.jolt * 0.03 * Math.sin(S.time * 50); },
     // stars cruise faster every wave (about 35 m/s by wave 10) with a surge as each new wave starts
     get starSpeed() { return Math.min(50, 4 + Math.max(0, S.wave - 1) * 3.5) + S.warp * 12; },
@@ -927,7 +1032,14 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     playerVRange: { vMin: PLAYER_V_MIN, vMax: PLAYER_V_MAX },
     get playing() { return S.mode === 'playing'; },
     get missiles() { return S.missiles; },
-    get prompting() { return S.mode === 'gameover'; }, // the play-again prompt is up (or about to be)
+    get prompting() { return S.mode === 'gameover'; },
+    // initials entry: letter keys and buttons belong to it while it's up
+    get entering() { return S.mode === 'gameover' && !!S.entry; },
+    get entry() { return S.mode === 'gameover' && S.lock <= 0 ? S.entry : null; },
+    get entryMesh() { return entryPanel.mesh.visible ? entryPanel.mesh : null; },
+    entryPoint,
+    entryTap(slot, dir) { if (S.entry && S.lock <= 0) { if (dir) S.entry.change(slot, dir); else S.entry.select(slot); } },
+    refreshScores() { S.hi = scores.best; drawTable(); }, // the play-again prompt is up (or about to be)
     get music() {
       const scene = S.mode === 'title' ? 'title' : S.mode === 'gameover' ? 'gameover'
         : boss && !boss.done ? 'boss' : S.bonus && enemies.length ? 'bonus'

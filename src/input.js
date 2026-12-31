@@ -51,6 +51,7 @@ export const input = {
   fire: false,
   actions: new Set(),
   padId: 'none',
+  typed: [],
   padStyle: 'none', // 'xbox' (also anything unrecognised), 'playstation', 'nintendo', or 'none' with no controller
   // a button's name for hints, e.g. label('south') is A, ✕ or B; with no controller, both common names (A/✕)
   label(pos) {
@@ -102,6 +103,7 @@ export const input = {
     prevButtons = pad ? pad.buttons.map((b) => b.pressed) : [];
     this.padId = pad ? pad.id : 'none';
     this.padStyle = pad ? padStyleOf(pad.id) : 'none';
+    this.typed = [...tapped].filter((c) => /^Key[A-Z]$/.test(c)).map((c) => c[3]); // letters, for initials
     tapped.clear();
   },
 

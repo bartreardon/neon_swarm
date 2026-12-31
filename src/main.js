@@ -14,6 +14,7 @@ import { createMenu } from './menu.js';
 import { createGallery, createShowcase, GUIDE } from './gallery.js';
 import { createHands } from './hands.js';
 import { createTouch } from './touch.js';
+import { scores } from './scores.js';
 
 // --- renderer, scene ------------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -160,7 +161,7 @@ function toggleFullscreen() {
   if (isFullscreen()) (document.exitFullscreen ?? document.webkitExitFullscreen)?.call(document);
   else (el.requestFullscreen ?? el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {});
 }
-addEventListener('keydown', (e) => { if (e.code === 'KeyF' && !e.repeat) toggleFullscreen(); });
+addEventListener('keydown', (e) => { if (e.code === 'KeyF' && !e.repeat && !game.entering) toggleFullscreen(); }); // (F is a letter while typing initials)
 
 // recenter: in VR, the playfield moves to where you're facing; on desktop, the view goes back to default
 const recenter = () => (renderer.xr.isPresenting ? view.recenter() : resetView());
@@ -193,6 +194,7 @@ const mainPage = {
     { label: 'Effects volume', value: pct(volumes().sfx), onAdjust: (d) => { stepVolume('sfx', d); sfx.blip(); } },
     { label: 'Jukebox', value: '>', onSelect: () => menu.push(jukeboxPage) },
     { label: 'Enemy guide', value: '>', onSelect: () => menu.push(guidePage) },
+    { label: 'High scores', value: '>', onSelect: () => menu.push(scoresPage) },
     { label: 'Settings', value: '>', onSelect: () => menu.push(settingsPage) },
     !renderer.xr.isPresenting && (canFullscreen
       ? { label: 'Full screen', value: onOff(isFullscreen()), onSelect: toggleFullscreen }
@@ -237,6 +239,14 @@ const jukeboxPage = {
   ] : [{ label: 'No music files found: playing generated music' }]),
   footer: () => 'Add tracks to music/level, boss, menu or gameover,\nthen reload the page.',
   onClose: () => music.stopJukebox(),
+};
+
+const scoresPage = {
+  title: 'HIGH SCORES',
+  items: () => (scores.table.length
+    ? scores.table.map((e, i) => ({ label: `${String(i + 1).padStart(2)}. ${e.n}`, value: `${e.s}${e.w ? `  W${e.w}` : ''}` }))
+    : [{ label: 'No scores yet' }]),
+  footer: () => 'Top 10, kept in this browser.',
 };
 
 let guideSel = 0;
@@ -302,6 +312,11 @@ function hitMenu(ray) {
 function pressAt(ray) {
   const hit = hitMenu(ray);
   if (hit) { menu.point(hit.uv, true); sfx.blip(); return true; }
+  if (game.entryMesh) { // the initials entry on the GAME OVER sign
+    raycaster.ray.copy(ray);
+    const h = raycaster.intersectObject(game.entryMesh)[0];
+    if (h) { game.entryPoint(h.uv); sfx.blip(); return true; }
+  }
   raycaster.ray.copy(ray);
   if (menuButton.visible && raycaster.intersectObject(menuButton)[0]) { setPaused(true); return true; }
   return menu.open; // with the menu open, a pinch beside it does nothing (it would fire otherwise)
@@ -344,7 +359,7 @@ const hands = createHands({
   onPoint: pointAt,
 });
 
-const touch = createTouch({ input, onFullscreen: canFullscreen ? toggleFullscreen : null });
+const touch = createTouch({ input, onFullscreen: canFullscreen ? toggleFullscreen : null, onEntry: (slot, dir) => game.entryTap(slot, dir) });
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 renderer.xr.addEventListener('sessionstart', () => {
@@ -447,6 +462,7 @@ function handleActions() {
     else if (MENU_ACTIONS.some((x) => a.has(x))) { menu.handle(a); sfx.blip(); }
     for (const x of MENU_ACTIONS) a.delete(x); // so 'start' on Resume doesn't also start a game
   }
+  if (game.entering) for (const x of ['perf', 'bench', 'recenter', 'stars', 'muteMusic', 'sfxVol', 'stress', 'missile']) a.delete(x); // letters while typing initials
   if (a.has('perf')) showPerf = !showPerf;
   if (a.has('bench') && !renderer.xr.isPresenting) setBench(!bench);
   if (a.has('recenter') && !(game.prompting && a.has('yes'))) recenter(); // pad Y answers the play-again prompt instead
@@ -482,7 +498,7 @@ renderer.setAnimationLoop((time, frame) => {
     if (flat) document.body.append(hud); else hud.remove();
   }
   if (flat) game.boardCanvas.style.display = menu.open ? 'none' : ''; // out of the way of the menu and the guide's model
-  touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting });
+  touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting && !game.entering, entering: game.entering, entry: game.entry });
   handleActions();
   view.update(frame, game.joltOffset);
   if (!paused) game.update(dt);

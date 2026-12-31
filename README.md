@@ -77,6 +77,7 @@ URL options: `?wave=5` starts at wave 5 (the first boss; `?wave=4` is a bonus st
 - Rapid fire and laser each stack up to 30 s, and work together (rapid fire makes the laser hit twice as often).
 - Weapon pickups stack: each adds its time, up to 40 s. Picking up the other weapon switches to it and keeps the time you had. Stars stack up to 20 s.
 - A **flawless** wave (cleared without being hit, shield hits included) is worth 500 × the wave count, plus 10 s of invincibility that starts when the next wave starts attacking.
+- **High scores:** the top 10 are kept in this browser. Make the table and you enter three initials before the play-again prompt: type them, or use up/down to change a letter, left/right to move and Enter / A to confirm (Backspace / B goes back). Mouse and VR pinch can use the ▲ ▼ and OK on the sign; touch screens get large buttons. The table is in the menu, and floats over the grid on the title screen.
 - A **perfect** bonus stage (every enemy hit) is worth 10,000 and an extra life.
 - Every **5th wave is a boss**: a blue shield around its core turns away every shot (and laser) until both weapon pods, marked with spinning red targets, are destroyed. Then the core's armour plates break off as it takes damage. Each boss adds to the last:
   - bosses 1–2: the dreadnought
