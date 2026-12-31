@@ -772,9 +772,9 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
 
   function drawBoard() {
     const msg = S.mode === 'title' ? 'PRESS FIRE TO START'
-      : S.mode === 'gameover' ? (S.lock > 0 ? 'GAME OVER' : 'GAME OVER   PLAY AGAIN?  Y / N')
+      : S.mode === 'gameover' ? '' // the floating GAME OVER sign says it all, prompt included
         : S.banner > 0 ? S.bannerText : '';
-    const status = S.mode === 'gameover' && S.lock <= 0 ? (flatHud ? [] : [['CONTROLLER: Y YES  B NO', '#9f9']])
+    const status = S.mode === 'gameover' ? []
       : S.mode !== 'playing' ? (flatHud ? [] : [['MENU / ESC: OPTIONS', '#9f9']]) : [
       S.star > 0 && [`INVINCIBLE ${Math.ceil(S.star)}`, '#ffd23a'],
       S.shield && ['SHIELD', '#60ff90'],
