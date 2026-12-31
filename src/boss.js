@@ -162,14 +162,13 @@ export function createBoss(api, opts = {}) {
   const B = {
     u: 0, v: L + 1, h: 1.5, t: 0, ft: 0, state: opts.inner ? 'emerge' : 'enter', pods: [podHp, podHp], core: coreHp,
     flash: new Map(), fireT: 2, burstT: 3, aimT: 1.5, minionT: 6, swoopT: -1, nextSwoop: 10, burstOffset: 0,
-    dieT: 0, boomT: 0, bank: 0, lastU: 0, done: false, shieldFlash: 0, podFlash: [0, 0], deflects: 0, hintT: 0,
+    dieT: 0, boomT: 0, bank: 0, lastU: 0, sway: 0, yaw: null, pitch: 0, yawEnd: null, done: false, shieldFlash: 0, podFlash: [0, 0], deflects: 0, hintT: 0,
     shieldedPod: shieldedPodTier ? (Math.random() < 0.5 ? 0 : 1) : -1, detachT: 8,
   };
   // pods: attached, or out on a sortie (in playfield coordinates, flying a loop relative to their mount)
   const P = [0, 1].map(() => ({ out: false, t: 0, u: 0, v: 0, h: 0, fireT: 1 }));
   const debris = [];
   const tint = new THREE.Color(), podTint = new THREE.Color(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
-  const qTravel = new THREE.Quaternion(), qIdentity = new THREE.Quaternion(), helper = new THREE.Object3D();
   let inner = null; // the dreadnought, once the carrier is destroyed
 
   const head = api.headLocal();
@@ -360,12 +359,21 @@ export function createBoss(api, opts = {}) {
       const p = enter.getPointAt(smooth(k));
       const ahead = enter.getPointAt(Math.min(1, smooth(k) + 0.01));
       B.u = p.x; B.h = p.y; B.v = p.z;
-      // nose along the flight path, turning round to face the player over the last part of the entry
-      helper.position.set(p.x, p.y, -p.z);
-      helper.lookAt(ahead.x, ahead.y, -ahead.z);
-      qTravel.copy(helper.quaternion);
-      M.group.quaternion.slerpQuaternions(qTravel, qIdentity, smooth(Math.max(0, (k - 0.65) / 0.35)));
+      // nose along the flight path, turning round to face the player over the last part of the entry.
+      // Blended as angles, with the turn's direction picked once: flying away, the path and the final
+      // facing are ~180 degrees apart, and a shortest-way blend flips sides as the path curves.
+      const dx = ahead.x - p.x, dy = ahead.y - p.y, dz = -(ahead.z - p.z), flat = Math.hypot(dx, dz);
+      if (flat > 1e-5) {
+        let yaw = Math.atan2(dx, dz);
+        if (B.yaw !== null) { while (yaw - B.yaw > Math.PI) yaw -= Math.PI * 2; while (yaw - B.yaw < -Math.PI) yaw += Math.PI * 2; }
+        B.yaw = yaw;
+        B.pitch = -Math.atan2(dy, flat);
+      }
+      const turn = smooth(Math.max(0, (k - 0.65) / 0.35));
+      if (turn > 0 && B.yawEnd === null) B.yawEnd = Math.round(B.yaw / (Math.PI * 2)) * Math.PI * 2; // facing the player
+      M.group.rotation.set(B.pitch * (1 - turn), lerp(B.yaw ?? 0, B.yawEnd ?? 0, turn), 0, 'YXZ');
       if (k >= 1) {
+        M.group.rotation.set(0, 0, 0, 'XYZ');
         B.state = 'fight';
         B.ft = 0;
         api.banner(B.shieldedPod >= 0 ? 'ONE POD IS SHIELDED  HIT THE OTHER' : 'DESTROY THE PODS', 2.5);
@@ -394,7 +402,8 @@ export function createBoss(api, opts = {}) {
         if (B.swoopT > 5) { B.swoopT = -1; B.nextSwoop = Math.max(6, 12 - num); }
       }
       B.lastU = B.u;
-      B.u = Math.sin(B.ft * 0.4 * pace) * (kind === 'carrier' ? 0.35 : 0.5);
+      B.sway += dt * 0.4 * pace; // advanced, not recomputed: a change of pace mustn't jump it across the field
+      B.u = Math.sin(B.sway) * (kind === 'carrier' ? 0.35 : 0.5);
       B.v = lerp(v, L * 0.45, swoop);
       B.h = 0.14 + Math.sin(B.ft * 1.7) * 0.02;
       B.bank = lerp(B.bank, THREE.MathUtils.clamp(-(B.u - B.lastU) / dt * 0.8, -0.4, 0.4), Math.min(1, dt * 4));
