@@ -2,3 +2,4 @@
 *.mov
 *.png
 .DS_Store
+!icons/*.png

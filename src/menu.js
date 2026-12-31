@@ -3,7 +3,30 @@ import { createPanel } from './panel.js';
 // A floating list menu with pages. Each page is { title, items: () => [...], footer?: () => string,
 // onOpen?, onClose?, onSelect?(index) } and each item is { label, value?, onSelect?, onAdjust?(dir) }.
 // Driven by actions (up/down/left/right/select/back) or by a pointer ray hitting the panel (uv).
+// On touch screens the same pages are shown as an HTML list instead (setDom): big rows to tap, and
+// ◀ ▶ buttons on adjustable ones. A page with showcase: true leaves room for the 3D model beside it.
 const W = 1024, H = 900, ROW = 54, TOP = 150, ROWS = 12;
+
+const CSS = `
+#menu-dom { position: fixed; z-index: 5; display: none; flex-direction: column; box-sizing: border-box;
+  top: calc(8px + env(safe-area-inset-top)); bottom: calc(8px + env(safe-area-inset-bottom));
+  left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 16px));
+  padding: 10px 0 8px; background: rgba(4, 8, 32, .92); border: 2px solid #3cf0ff; border-radius: 18px;
+  font-family: ui-monospace, Menlo, monospace; color: #9fdfff; -webkit-user-select: none; user-select: none; }
+#menu-dom.on { display: flex; }
+#menu-dom.split { left: calc(8px + env(safe-area-inset-left)); transform: none; width: min(520px, 56vw); }
+@media (orientation: portrait) { #menu-dom.split { left: 8px; width: calc(100vw - 16px); top: 44%; } }
+#menu-dom h2 { margin: 0 0 6px; padding: 0 64px; text-align: center; color: #ff6af0; font-size: 22px; letter-spacing: 2px; }
+#menu-dom .list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 0 10px; }
+#menu-dom .row { display: flex; align-items: center; gap: 6px; min-height: 50px; margin: 4px 0; padding: 0 6px 0 14px;
+  border-radius: 10px; background: rgba(60, 240, 255, .06); font-size: 16px; cursor: pointer; }
+#menu-dom .row.sel { background: rgba(60, 240, 255, .2); color: #fff; }
+#menu-dom .label { flex: 1; padding: 12px 0; }
+#menu-dom .value { color: #6c9; text-align: right; }
+#menu-dom .adj { width: 46px; height: 42px; font: bold 18px ui-monospace, Menlo, monospace; color: #9f9;
+  background: rgba(60, 240, 255, .12); border: 1px solid rgba(60, 240, 255, .5); border-radius: 8px; touch-action: manipulation; }
+#menu-dom .foot { margin: 6px 12px 0; color: #7a9; font-size: 13px; text-align: center; white-space: pre-line; }
+`;
 
 export function createMenu() {
   const panel = createPanel(W, H, 0.8, 0.8 * (H / W));
@@ -13,6 +36,53 @@ export function createMenu() {
   let stack = [], sel = 0, scroll = 0;
   const page = () => stack[stack.length - 1];
   const items = () => page().items();
+
+  // --- the HTML version, for touch screens --------------------------------------------------------
+  let dom = false, box = null, built = '';
+  function buildBox() {
+    const style = document.createElement('style');
+    style.textContent = CSS;
+    document.head.append(style);
+    box = document.createElement('div');
+    box.id = 'menu-dom';
+    box.innerHTML = '<h2></h2><div class="list"></div><div class="foot"></div>';
+    document.body.append(box);
+  }
+  function drawDom() {
+    if (!box) buildBox();
+    const list = items(), listEl = box.querySelector('.list');
+    box.classList.toggle('split', !!page().showcase);
+    box.querySelector('h2').textContent = typeof page().title === 'function' ? page().title() : page().title;
+    box.querySelector('.foot').textContent = page().footer?.() ?? '';
+    const key = `${stack.length}:${typeof page().title === 'string' ? page().title : ''}:${list.length}`;
+    if (key !== built) { // a different page: new rows (otherwise only the text changes, so a scroll or tap isn't lost)
+      built = key;
+      listEl.replaceChildren(...list.map((item, i) => {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.innerHTML = '<span class="label"></span><span class="value"></span>';
+        const choose = (dir) => (e) => {
+          e.stopPropagation();
+          sel = i; clampSel();
+          activate(items()[i], dir);
+          if (stack.length) draw();
+        };
+        row.addEventListener('click', choose(0));
+        if (item.onAdjust) {
+          const btn = (txt, dir) => { const b = document.createElement('button'); b.className = 'adj'; b.textContent = txt; b.addEventListener('click', choose(dir)); return b; };
+          row.insertBefore(btn('◀', -1), row.lastChild);
+          row.append(btn('▶', 1));
+        }
+        return row;
+      }));
+      listEl.scrollTop = 0;
+    }
+    [...listEl.children].forEach((row, i) => {
+      row.classList.toggle('sel', i === sel);
+      row.querySelector('.label').textContent = list[i]?.label ?? '';
+      row.querySelector('.value').textContent = list[i]?.value ?? '';
+    });
+  }
 
   function clampSel() {
     const n = items().length;
@@ -24,6 +94,7 @@ export function createMenu() {
 
   function draw() {
     if (!stack.length) return;
+    if (dom) { drawDom(); return; }
     const { ctx: c } = panel;
     const list = items();
     c.clearRect(0, 0, W, H);
@@ -73,8 +144,20 @@ export function createMenu() {
   const menu = {
     mesh: panel.mesh,
     get open() { return stack.length > 0; },
-    show(p) { stack = [p]; sel = 0; scroll = 0; p.onOpen?.(); clampSel(); draw(); panel.mesh.visible = true; },
-    hide() { while (stack.length) stack.pop().onClose?.(); panel.mesh.visible = false; },
+    get dom() { return dom; },
+    // the HTML list instead of the 3D panel (touch screens, outside VR)
+    setDom(on) {
+      if (on === dom) return;
+      dom = on;
+      built = '';
+      if (stack.length) { panel.mesh.visible = !dom; box?.classList.toggle('on', dom); draw(); }
+    },
+    show(p) {
+      stack = [p]; sel = 0; scroll = 0; p.onOpen?.(); clampSel(); draw();
+      panel.mesh.visible = !dom;
+      if (dom) box.classList.add('on');
+    },
+    hide() { while (stack.length) stack.pop().onClose?.(); panel.mesh.visible = false; box?.classList.remove('on'); built = ''; },
     push(p) { page().sel = sel; stack.push(p); sel = 0; scroll = 0; p.onOpen?.(); clampSel(); draw(); },
     // returns false at the top page (the caller decides what 'back' means there)
     back() {

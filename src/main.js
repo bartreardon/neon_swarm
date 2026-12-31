@@ -149,12 +149,17 @@ canvas.addEventListener('dblclick', resetView);
 
 // F: fullscreen on desktop. Browsers only allow it straight from a key press, so it's handled here
 // rather than with the other actions (which are processed later, in the frame loop).
-addEventListener('keydown', (e) => {
-  if (e.code !== 'KeyF' || e.repeat || renderer.xr.isPresenting) return;
+// iPhone Safari has no fullscreen for pages: there, Add to Home Screen opens the game without browser bars.
+const canFullscreen = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+const standalone = !!(navigator.standalone || globalThis.matchMedia?.('(display-mode: standalone)').matches);
+const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function toggleFullscreen() {
+  if (!canFullscreen || renderer.xr.isPresenting) return;
   const el = document.documentElement;
-  if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen ?? document.webkitExitFullscreen)?.call(document);
+  if (isFullscreen()) (document.exitFullscreen ?? document.webkitExitFullscreen)?.call(document);
   else (el.requestFullscreen ?? el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {});
-});
+}
+addEventListener('keydown', (e) => { if (e.code === 'KeyF' && !e.repeat) toggleFullscreen(); });
 
 // recenter: in VR, the playfield moves to where you're facing; on desktop, the view goes back to default
 const recenter = () => (renderer.xr.isPresenting ? view.recenter() : resetView());
@@ -188,10 +193,14 @@ const mainPage = {
     { label: 'Jukebox', value: '>', onSelect: () => menu.push(jukeboxPage) },
     { label: 'Enemy guide', value: '>', onSelect: () => menu.push(guidePage) },
     { label: 'Settings', value: '>', onSelect: () => menu.push(settingsPage) },
+    !renderer.xr.isPresenting && (canFullscreen
+      ? { label: 'Full screen', value: onOff(isFullscreen()), onSelect: toggleFullscreen }
+      : !standalone && touch.enabled && { label: 'Full screen', value: 'Share > Add to Home Screen' }),
     renderer.xr.isPresenting && { label: 'Exit VR', onSelect: () => renderer.xr.getSession()?.end() },
   ].filter(Boolean),
   footer: () => (renderer.xr.isPresenting
     ? 'A or pinch: select   B: back   left/right: change\nMenu: resume   Y: recenter'
+    : menu.dom ? 'Tap a row to choose, ◀ ▶ to change.\nBACK (top left) goes back; on this page it resumes.'
     : 'Enter or click: select   Backspace: back   arrows: move, change\nEsc: resume   drag to look around, double-click to reset'),
 };
 
@@ -211,7 +220,7 @@ const settingsPage = {
       touch.enabled && { label: 'Touch controls', value: touch.flipped ? 'stick right' : 'stick left', onAdjust: () => touch.flip() },
     ].filter(Boolean);
   },
-  footer: () => `Saved separately for ${renderer.xr.isPresenting ? 'VR' : 'desktop'}.\nleft/right: change   ${renderer.xr.isPresenting ? 'B' : 'Backspace'}: back`,
+  footer: () => `Saved separately for ${renderer.xr.isPresenting ? 'VR' : 'desktop'}.${menu.dom ? '' : `\nleft/right: change   ${renderer.xr.isPresenting ? 'B' : 'Backspace'}: back`}`,
 };
 
 const catName = { level: 'LEVEL', boss: 'BOSS ', menu: 'MENU ', gameover: 'OVER ' };
@@ -232,9 +241,10 @@ const jukeboxPage = {
 let guideSel = 0;
 const guidePage = {
   title: 'ENEMY GUIDE',
+  showcase: true, // the HTML menu leaves room for the model
   items: () => GUIDE.map((g) => ({ label: g.name, value: g.value })),
   onSelect: (i) => { guideSel = i; showcase.show(i); },
-  onOpen: () => { showcase.group.visible = true; },
+  onOpen: () => { placeShowcase(); showcase.group.visible = true; },
   onClose: () => { showcase.group.visible = false; },
   footer: () => `${GUIDE[guideSel].desc}\n${guideSel < 6 ? 'points: in formation / diving' : ''}`,
 };
@@ -257,14 +267,32 @@ function setPaused(on) {
     }
     menu.mesh.position.copy(view.head.position).addScaledVector(fwd, dist).setY(view.head.position.y - 0.12 * dist / 0.9);
     menu.mesh.lookAt(view.head.position);
-    showcase.group.position.copy(menu.mesh.position).addScaledVector(right, 0.68).addScaledVector(fwd, -0.1);
-    showcase.group.lookAt(view.head.position);
     menu.show(mainPage);
   } else {
     menu.hide();
     fitCamera();
   }
   sfx.blip();
+}
+
+// the enemy guide's model: beside the 3D panel, or in the part of the screen the HTML list leaves free
+// (the right side in landscape, the top in portrait)
+const camRight = new THREE.Vector3(), camUp = new THREE.Vector3(), camFwd = new THREE.Vector3();
+function placeShowcase() {
+  if (!menu.dom) {
+    showcase.group.position.copy(menu.mesh.position).addScaledVector(right, 0.68).addScaledVector(fwd, -0.1);
+  } else {
+    const d = 0.9, t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    camera.updateMatrixWorld();
+    camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+    camUp.setFromMatrixColumn(camera.matrixWorld, 1);
+    camFwd.setFromMatrixColumn(camera.matrixWorld, 2).negate();
+    const landscape = camera.aspect >= 1;
+    showcase.group.position.copy(camera.position).addScaledVector(camFwd, d)
+      .addScaledVector(camRight, landscape ? d * t * camera.aspect * 0.45 : 0)
+      .addScaledVector(camUp, landscape ? 0 : d * t * 0.5);
+  }
+  showcase.group.lookAt(view.head.position);
 }
 
 // a click or pinch along a ray: presses whatever menu row or button it hits; true if it hit one
@@ -317,7 +345,7 @@ const hands = createHands({
   onPoint: pointAt,
 });
 
-const touch = createTouch({ input });
+const touch = createTouch({ input, onFullscreen: canFullscreen ? toggleFullscreen : null });
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 renderer.xr.addEventListener('sessionstart', () => {
@@ -441,6 +469,7 @@ renderer.setAnimationLoop((time, frame) => {
   input.update();
   hands.flush(input);
   touch.flush(input);
+  menu.setDom(touch.enabled && !renderer.xr.isPresenting);
   touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting });
   handleActions();
   view.update(frame, game.joltOffset);

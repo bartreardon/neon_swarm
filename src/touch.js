@@ -6,7 +6,7 @@ const FLIP_KEY = 'neonSwarmTouchFlip';
 const STICK_R = 56; // px the knob travels from the centre for full speed
 
 const CSS = `
-#touch { position: fixed; inset: 0; pointer-events: none; display: none; touch-action: none;
+#touch { position: fixed; inset: 0; z-index: 6; pointer-events: none; display: none; touch-action: none;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; font-family: ui-monospace, Menlo, monospace; }
 #touch.on { display: block; }
 #touch .zone { position: absolute; bottom: 0; width: 42%; height: 62%; pointer-events: auto; }
@@ -22,12 +22,13 @@ const CSS = `
   color: #9fdfff; background: rgba(4, 8, 32, .7); border: 2px solid rgba(60, 240, 255, .6); border-radius: 14px; padding: 10px 16px; }
 #touch button:active, #touch button.down { background: rgba(60, 240, 255, .3); }
 #touch .menu { top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); }
+#touch .full { top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); font-size: 20px; padding: 6px 12px; }
 #touch .missile { width: 84px; height: 84px; border-radius: 50%; padding: 0; color: #ffb38a; border-color: rgba(255, 138, 80, .75); display: none; }
 #touch .prompt { left: 50%; transform: translateX(-50%); bottom: calc(22% + env(safe-area-inset-bottom)); display: none; gap: 18px; pointer-events: none; }
 #touch .prompt button { position: static; font-size: 18px; padding: 14px 22px; }
 `;
 
-export function createTouch({ input }) {
+export function createTouch({ input, onFullscreen }) {
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.append(style);
@@ -38,6 +39,7 @@ export function createTouch({ input }) {
     <div class="zone side-b"><div class="ring fire">FIRE</div></div>
     <button class="missile">MSL</button>
     <button class="menu">MENU</button>
+    <button class="full" aria-label="Full screen">⛶</button>
     <div class="prompt" style="position:absolute"><button class="yes">PLAY AGAIN</button><button class="no">NO</button></div>`;
   document.body.append(root);
   const $ = (s) => root.querySelector(s);
@@ -133,12 +135,15 @@ export function createTouch({ input }) {
   tapButton(missileBtn, 'missile');
   tapButton($('.yes'), 'yes');
   tapButton($('.no'), 'no');
+  const fullBtn = $('.full');
+  if (onFullscreen) fullBtn.addEventListener('click', onFullscreen); // a click: browsers only allow fullscreen from one
+  else fullBtn.style.display = 'none';
   let menuOpen = false;
   tapButton(menuBtn, () => (menuOpen ? 'back' : 'pause'));
 
   // stop Safari zooming or scrolling the page itself; the game does its own pinch zoom
   for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(ev, (e) => e.preventDefault());
-  document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (!e.target.closest?.('#menu-dom .list')) e.preventDefault(); }, { passive: false }); // the menu list scrolls
 
   function releaseAll() {
     stickId = null; firing.clear();
