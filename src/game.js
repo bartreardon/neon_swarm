@@ -908,6 +908,8 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     get playerU() { return player.u; },
     get playerPos() { return { u: player.u, v: player.v }; },
     playerVRange: { vMin: PLAYER_V_MIN, vMax: PLAYER_V_MAX },
+    get playing() { return S.mode === 'playing'; },
+    get missiles() { return S.missiles; },
     get prompting() { return S.mode === 'gameover'; }, // the play-again prompt is up (or about to be)
     get music() {
       const scene = S.mode === 'title' ? 'title' : S.mode === 'gameover' ? 'gameover'

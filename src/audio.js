@@ -46,7 +46,8 @@ export function unlockAudio() {
   if (ctx.state === 'suspended') ctx.resume();
 }
 if (globalThis.addEventListener) {
-  for (const ev of ['pointerdown', 'keydown', 'click']) addEventListener(ev, unlockAudio, { capture: true });
+  // iOS only unlocks audio on a release (touchend), not a press
+  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click']) addEventListener(ev, unlockAudio, { capture: true });
 }
 
 function setPos(node, v, prefix = 'position') {

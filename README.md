@@ -51,6 +51,8 @@ The menu has the volumes, a **jukebox** that plays any track on its own, an **en
 
 **Hands only (VR):** no controller needed. Pinch anywhere to fire, and keep pinching while you move your hand left and right to steer, like dragging on a trackpad. Moving your hand towards or away from you moves the ship forwards and back. While steering, pinch with your other hand to fire a homing missile. Pinch on the title screen to start. To open the menu, look at the MENU button by the near left corner of the playfield and pinch; in the menu, look at a row and pinch. A controller or keyboard is still the better way to play.
 
+**Phones and tablets:** on-screen controls appear on touch screens. A thumb stick on the left steers (it centres wherever your thumb lands), and holding anywhere on the lower right fires. A missile button appears when you have missiles, MENU is top left (it becomes BACK inside the menu), and at game over there are PLAY AGAIN and NO buttons. Settings → Touch controls swaps the sides. Pinch with two fingers on the open screen to zoom; Reset view goes back to the default. On screens narrower than 16:9, such as a phone held upright, the camera steps back so the whole playfield fits.
+
 Drag with the mouse to look around; double-click resets the view. The game pauses itself when the tab is hidden or the headset's system overlay opens.
 
 Desktop and VR save their playfield layouts separately. The VR layout is relative to your eye height, measured when you enter VR or recenter, so it works seated or standing.

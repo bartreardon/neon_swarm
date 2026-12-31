@@ -41,6 +41,7 @@ export const input = {
   padId: 'none',
   // set each frame by the VR hand tracking: u = where the pinching hand wants the ship (or null), pinch = firing
   hand: { u: null, v: null, pinch: false },
+  touch: { x: 0, y: 0, fire: false }, // the on-screen stick and fire button
   targetU: null,
   targetV: null,
 
@@ -61,6 +62,7 @@ export const input = {
       my += (btn(12) ? 1 : 0) - (btn(13) ? 1 : 0);
       fire ||= btn(0) || btn(7);
     }
+    mx += this.touch.x; my += this.touch.y; fire ||= this.touch.fire; // on-screen controls (touch.js)
     this.moveX = Math.max(-1, Math.min(1, mx));
     this.moveY = Math.max(-1, Math.min(1, my));
     this.fire = fire || this.hand.pinch;

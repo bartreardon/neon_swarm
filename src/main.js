@@ -13,6 +13,7 @@ import { loadTrackList, createTrackPlayer } from './tracks.js';
 import { createMenu } from './menu.js';
 import { createGallery, createShowcase, GUIDE } from './gallery.js';
 import { createHands } from './hands.js';
+import { createTouch } from './touch.js';
 
 // --- renderer, scene ------------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -53,14 +54,48 @@ const gallery = opts.gallery ? createGallery() : null;
 if (gallery) view.stage.add(gallery.group);
 
 // --- desktop camera: stands where your head would be in VR; drag to look around ------------------
-let yaw = 0, pitch = 0, dragging = false;
+let yaw = 0, pitch = 0, dragging = false, basePitch = 0, zoom = 1;
 const applyLook = () => camera.rotation.set(pitch, yaw, 0, 'YXZ');
 function resetView() {
   camera.position.set(0, opts.eyeHeight, 0);
   const target = playfield.group.localToWorld(new THREE.Vector3(0, 0, -field.length * 0.45));
   yaw = 0;
-  pitch = Math.atan2(target.y - camera.position.y, -target.z);
+  pitch = basePitch = Math.atan2(target.y - camera.position.y, -target.z);
   applyLook();
+  fitCamera();
+  setZoom(1);
+}
+
+// On a screen narrower than 16:9 (a phone or tablet, or a narrow window) the camera steps back along its
+// default view direction until you see as much of the playfield as a 16:9 screen shows. Wider screens
+// are unchanged. Only the position moves, so looking around doesn't shift it.
+const BASE_FOV = 60, REF_ASPECT = 16 / 9;
+const fitQ = new THREE.Quaternion(), fitInv = new THREE.Quaternion(), fitP = new THREE.Vector3(), eyeP = new THREE.Vector3();
+function pullBack(aspect) {
+  const t = Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2));
+  let d = -Infinity;
+  for (const u of [-1, 1]) for (const v of [0, 1]) for (const h of [0, 0.12]) {
+    fitP.set(u * field.width / 2, h, -v * field.length);
+    playfield.group.localToWorld(fitP).sub(eyeP).applyQuaternion(fitInv); // in view space
+    const depth = -fitP.z;
+    d = Math.max(d, Math.abs(fitP.x) / (t * aspect) - depth, Math.abs(fitP.y) / t - depth);
+  }
+  return d;
+}
+function fitCamera() {
+  if (renderer.xr.isPresenting) return;
+  eyeP.set(0, opts.eyeHeight, 0);
+  fitQ.setFromEuler(new THREE.Euler(basePitch, 0, 0, 'YXZ'));
+  fitInv.copy(fitQ).invert();
+  playfield.group.updateWorldMatrix(true, false);
+  const d = Math.max(0, pullBack(camera.aspect) - pullBack(REF_ASPECT));
+  camera.position.copy(eyeP).addScaledVector(new THREE.Vector3(0, 0, -1).applyQuaternion(fitQ), -d);
+}
+// pinch zoom (touch): narrows or widens the view; Reset view puts it back
+function setZoom(z) {
+  zoom = THREE.MathUtils.clamp(z, 0.7, 3);
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2)) / zoom));
+  camera.updateProjectionMatrix();
 }
 resetView();
 
@@ -72,12 +107,38 @@ function mouseRay(e) {
   raycaster.setFromCamera(ndc, camera);
   return raycaster.ray;
 }
-canvas.addEventListener('pointerdown', (e) => { dragging = true; dragged = 0; canvas.setPointerCapture(e.pointerId); });
+const fingers = new Map(); // touch points on the canvas (not on the controls): one taps, two pinch
+let pinchFrom = 0, zoomFrom = 1, pinched = false;
+const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  if (e.pointerType === 'touch') {
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+    if (fingers.size === 1) pinched = false;
+    if (fingers.size === 2) { pinchFrom = spread(); zoomFrom = zoom; pinched = true; }
+    return;
+  }
+  dragging = true; dragged = 0;
+});
+const fingerUp = (e) => {
+  const f = fingers.get(e.pointerId);
+  if (!f) return;
+  fingers.delete(e.pointerId);
+  if (!pinched && e.type === 'pointerup' && Math.hypot(e.clientX - f.x0, e.clientY - f.y0) < 12 && !renderer.xr.isPresenting) pressAt(mouseRay(e)); // a tap
+};
+canvas.addEventListener('pointercancel', fingerUp);
 canvas.addEventListener('pointerup', (e) => {
+  if (e.pointerType === 'touch') { fingerUp(e); return; }
   dragging = false;
   if (dragged < 5 && !renderer.xr.isPresenting) pressAt(mouseRay(e)); // a click, not a drag
 });
 canvas.addEventListener('pointermove', (e) => {
+  const f = fingers.get(e.pointerId);
+  if (f) {
+    f.x = e.clientX; f.y = e.clientY;
+    if (fingers.size === 2 && pinchFrom > 0 && !renderer.xr.isPresenting) setZoom(zoomFrom * spread() / pinchFrom);
+    return;
+  }
   if (!dragging) { if (menu.open && !renderer.xr.isPresenting) pointAt(mouseRay(e)); return; }
   dragged += Math.abs(e.movementX) + Math.abs(e.movementY);
   yaw -= e.movementX * 0.003;
@@ -102,6 +163,7 @@ addEventListener('resize', () => {
   if (bench || renderer.xr.isPresenting) return;
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  fitCamera();
   renderer.setSize(innerWidth, innerHeight);
 });
 
@@ -146,7 +208,8 @@ const settingsPage = {
       { label: 'Reset layout', onSelect: () => view.adjust('reset') },
       { label: 'Star motion', value: onOff(starMotion), onAdjust: toggleStars },
       { label: 'Perf panel', value: onOff(showPerf), onAdjust: () => { showPerf = !showPerf; } },
-    ];
+      touch.enabled && { label: 'Touch controls', value: touch.flipped ? 'stick right' : 'stick left', onAdjust: () => touch.flip() },
+    ].filter(Boolean);
   },
   footer: () => `Saved separately for ${renderer.xr.isPresenting ? 'VR' : 'desktop'}.\nleft/right: change   ${renderer.xr.isPresenting ? 'B' : 'Backspace'}: back`,
 };
@@ -187,13 +250,19 @@ function setPaused(on) {
   if (on) {
     fwd.set(0, 0, -1).applyQuaternion(view.head.quaternion).setY(0).normalize();
     right.set(-fwd.z, 0, fwd.x);
-    menu.mesh.position.copy(view.head.position).addScaledVector(fwd, 0.9).setY(view.head.position.y - 0.12);
+    let dist = 0.9;
+    if (!renderer.xr.isPresenting) { // the 0.8 x 0.7 m panel, with a little room, inside the view
+      const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      dist = Math.max(dist, 0.46 / (t * camera.aspect), 0.42 / t);
+    }
+    menu.mesh.position.copy(view.head.position).addScaledVector(fwd, dist).setY(view.head.position.y - 0.12 * dist / 0.9);
     menu.mesh.lookAt(view.head.position);
     showcase.group.position.copy(menu.mesh.position).addScaledVector(right, 0.68).addScaledVector(fwd, -0.1);
     showcase.group.lookAt(view.head.position);
     menu.show(mainPage);
   } else {
     menu.hide();
+    fitCamera();
   }
   sfx.blip();
 }
@@ -247,6 +316,8 @@ const hands = createHands({
   onPress: pressAt,
   onPoint: pointAt,
 });
+
+const touch = createTouch({ input });
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 renderer.xr.addEventListener('sessionstart', () => {
@@ -369,6 +440,8 @@ renderer.setAnimationLoop((time, frame) => {
   hands.update(frame, input);
   input.update();
   hands.flush(input);
+  touch.flush(input);
+  touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting });
   handleActions();
   view.update(frame, game.joltOffset);
   if (!paused) game.update(dt);
