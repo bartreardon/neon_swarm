@@ -14,8 +14,7 @@ const CSS = `
   padding: 10px 0 8px; background: rgba(4, 8, 32, .92); border: 2px solid #3cf0ff; border-radius: 18px;
   font-family: ui-monospace, Menlo, monospace; color: #9fdfff; -webkit-user-select: none; user-select: none; }
 #menu-dom.on { display: flex; }
-#menu-dom.split { left: calc(8px + env(safe-area-inset-left)); transform: none; width: min(520px, 56vw); }
-@media (orientation: portrait) { #menu-dom.split { left: 8px; width: calc(100vw - 16px); top: 44%; } }
+#menu-dom.split { top: 44%; } /* the 3D model goes in the space above */
 #menu-dom h2 { margin: 0 0 6px; padding: 0 64px; text-align: center; color: #ff6af0; font-size: 22px; letter-spacing: 2px; }
 #menu-dom .list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 0 10px; }
 #menu-dom .row { display: flex; align-items: center; gap: 6px; min-height: 50px; margin: 4px 0; padding: 0 6px 0 14px;

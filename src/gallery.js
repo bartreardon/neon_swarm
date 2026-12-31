@@ -72,9 +72,20 @@ export function createShowcase() {
   const group = new THREE.Group();
   group.visible = false;
   const models = {};
-  let current = null;
+  let current = null, fitSize = null;
+  const box = new THREE.Box3(), sphere = new THREE.Sphere();
+  // scale the group so the current model is about `size` metres across (null: its normal size)
+  function applyFit() {
+    if (!current || fitSize == null) { group.scale.setScalar(1); return; }
+    if (current.userData.radius == null) {
+      current.updateWorldMatrix(true, true); // so the group's scale in the measurement is the current one
+      current.userData.radius = box.setFromObject(current).getBoundingSphere(sphere).radius / group.scale.x;
+    }
+    group.scale.setScalar(fitSize / (2 * current.userData.radius));
+  }
   return {
     group,
+    fit(size) { fitSize = size; applyFit(); },
     show(i) {
       if (current) current.visible = false;
       const { key } = GUIDE[i];
@@ -86,6 +97,7 @@ export function createShowcase() {
       }
       current = models[key];
       current.visible = true;
+      applyFit();
     },
     update(time) { if (current) current.rotation.set(0.45, time / 1200, 0); },
   };

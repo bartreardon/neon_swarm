@@ -276,22 +276,20 @@ function setPaused(on) {
   sfx.blip();
 }
 
-// the enemy guide's model: beside the 3D panel, or in the part of the screen the HTML list leaves free
-// (the right side in landscape, the top in portrait)
-const camRight = new THREE.Vector3(), camUp = new THREE.Vector3(), camFwd = new THREE.Vector3();
+// the enemy guide's model: beside the 3D panel, or (HTML menu) in the space above the list, aimed at the
+// middle of that space on screen and sized to fit it
+const aim = new THREE.Vector3();
 function placeShowcase() {
   if (!menu.dom) {
     showcase.group.position.copy(menu.mesh.position).addScaledVector(right, 0.68).addScaledVector(fwd, -0.1);
+    showcase.fit(null);
   } else {
+    const H = innerHeight, top = 56, bottom = H * 0.44; // under the MENU button, down to the list (44% in CSS)
     const d = 0.9, t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     camera.updateMatrixWorld();
-    camRight.setFromMatrixColumn(camera.matrixWorld, 0);
-    camUp.setFromMatrixColumn(camera.matrixWorld, 1);
-    camFwd.setFromMatrixColumn(camera.matrixWorld, 2).negate();
-    const landscape = camera.aspect >= 1;
-    showcase.group.position.copy(camera.position).addScaledVector(camFwd, d)
-      .addScaledVector(camRight, landscape ? d * t * camera.aspect * 0.45 : 0)
-      .addScaledVector(camUp, landscape ? 0 : d * t * 0.5);
+    aim.set(0, 1 - (top + bottom) / H, 0.5).unproject(camera).sub(camera.position).normalize();
+    showcase.group.position.copy(camera.position).addScaledVector(aim, d);
+    showcase.fit(Math.max(0.05, (bottom - top) / H) * 2 * d * t * 0.85);
   }
   showcase.group.lookAt(view.head.position);
 }
@@ -478,6 +476,7 @@ renderer.setAnimationLoop((time, frame) => {
     hud.id = 'hud';
     if (flat) document.body.append(hud); else hud.remove();
   }
+  if (flat) game.boardCanvas.style.display = menu.open ? 'none' : ''; // out of the way of the menu and the guide's model
   touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting });
   handleActions();
   view.update(frame, game.joltOffset);
@@ -490,7 +489,7 @@ renderer.setAnimationLoop((time, frame) => {
     gallery.group.position.set(0, view.eyeY + 0.05, -1.1);
     gallery.update(time);
   }
-  if (showcase.group.visible) showcase.update(time);
+  if (showcase.group.visible) { if (menu.dom) placeShowcase(); showcase.update(time); } // follows a turn of the phone
   if (menu.open && now - lastMenuDraw > 400) { menu.redraw(); lastMenuDraw = now; } // values that change by themselves
   if (menuButton.visible) menuButton.lookAt(view.head.position);
   updateAudio(view.head);
