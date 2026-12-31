@@ -14,10 +14,13 @@
   <meta name="theme-color" content="#000006">
   <style>
     html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: ui-monospace, Menlo, monospace; }
-    canvas { display: block; width: 100vw !important; height: 100vh !important; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    #game { display: block; width: 100vw !important; height: 100vh !important; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     pre { position: fixed; left: 8px; margin: 0; pointer-events: none; white-space: pre; }
     #perf { top: 8px; padding: 8px 10px; background: rgba(0, 0, 0, .65); color: #8ff; font-size: 12px; line-height: 1.4; border-radius: 6px; }
     #VRButton { top: 12px !important; bottom: auto !important; left: auto !important; right: 12px !important; } /* not over the help text */
+    #hud { position: fixed; z-index: 4; pointer-events: none; left: 50%; transform: translateX(-50%);
+      top: calc(4px + env(safe-area-inset-top)); width: min(600px, 52vw); height: auto; } /* touch screens: the scoreboard */
+    @media (orientation: portrait) { #hud { top: calc(60px + env(safe-area-inset-top)); width: calc(100vw - 12px); } }
     #help { bottom: 8px; color: #7a9; font-size: 11px; line-height: 1.4; opacity: .85; }
   </style>
   <script type="importmap">

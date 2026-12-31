@@ -22,6 +22,7 @@ renderer.setPixelRatio(dpr);
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
 renderer.xr.setFramebufferScaleFactor(opts.fbScale);
+renderer.domElement.id = 'game';
 document.body.append(renderer.domElement);
 // only show "Enter VR" where it can work (it's an error message otherwise, sitting on the help text)
 navigator.xr?.isSessionSupported('immersive-vr').then((ok) => { if (ok) document.body.append(VRButton.createButton(renderer)); }).catch(() => {});
@@ -469,7 +470,14 @@ renderer.setAnimationLoop((time, frame) => {
   input.update();
   hands.flush(input);
   touch.flush(input);
-  menu.setDom(touch.enabled && !renderer.xr.isPresenting);
+  const flat = touch.enabled && !renderer.xr.isPresenting; // phones and tablets: HTML menu, scoreboard on the screen
+  menu.setDom(flat);
+  if (flat !== game.flatHud) {
+    game.flatHud = flat;
+    const hud = game.boardCanvas;
+    hud.id = 'hud';
+    if (flat) document.body.append(hud); else hud.remove();
+  }
   touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting });
   handleActions();
   view.update(frame, game.joltOffset);

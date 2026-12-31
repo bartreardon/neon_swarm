@@ -108,6 +108,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   const decorMesh = instanced(SHIPS.D.build(), enemyMat, 2000);
 
   const board = createPanel(1024, 256, 1.6, 0.4);
+  let flatHud = false; // on touch screens the board's canvas is shown flat at the top of the screen instead
   root.add(board.mesh);
 
   // --- state ------------------------------------------------------------------------------------
@@ -767,8 +768,8 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     const msg = S.mode === 'title' ? 'PRESS FIRE TO START'
       : S.mode === 'gameover' ? (S.lock > 0 ? 'GAME OVER' : 'GAME OVER   PLAY AGAIN?  Y / N')
         : S.banner > 0 ? S.bannerText : '';
-    const status = S.mode === 'gameover' && S.lock <= 0 ? [['CONTROLLER: Y YES  B NO', '#9f9']]
-      : S.mode !== 'playing' ? [['MENU / ESC: OPTIONS', '#9f9']] : [
+    const status = S.mode === 'gameover' && S.lock <= 0 ? (flatHud ? [] : [['CONTROLLER: Y YES  B NO', '#9f9']])
+      : S.mode !== 'playing' ? (flatHud ? [] : [['MENU / ESC: OPTIONS', '#9f9']]) : [
       S.star > 0 && [`INVINCIBLE ${Math.ceil(S.star)}`, '#ffd23a'],
       S.shield && ['SHIELD', '#60ff90'],
       S.power && [`${STATUS[S.power]} ${Math.ceil(S.powerTime)}`, S.power === 'spread' ? '#ff8c2e' : '#40e0ff'],
@@ -779,7 +780,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       S.streak >= 10 && [S.streak < LASER_AT ? `STREAK ${S.streak}/${S.streak < RAPID_AT ? RAPID_AT : LASER_AT}` : `STREAK ${S.streak}`, '#9fdfff'],
     ].filter(Boolean);
     const bossBar = boss && !boss.done && !msg ? Math.ceil(boss.hpFrac * 60) : -1;
-    const key = `${S.score}|${S.hi}|${S.wave}|${S.lives}|${msg}|${status.map((x) => x[0]).join()}|${bossBar}`;
+    const key = `${flatHud}|${S.score}|${S.hi}|${S.wave}|${S.lives}|${msg}|${status.map((x) => x[0]).join()}|${bossBar}`;
     if (key === S.boardKey) return;
     S.boardKey = key;
     const { ctx: c, canvas } = board;
@@ -882,6 +883,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   }
 
   function placeBoard() {
+    board.mesh.visible = !flatHud;
     board.mesh.position.set(0, 0.55, -(L + 0.35));
     board.mesh.rotation.x = -THREE.MathUtils.degToRad(field.tilt);
   }
@@ -904,6 +906,9 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     // stars cruise faster every wave (about 35 m/s by wave 10) with a surge as each new wave starts
     get starSpeed() { return Math.min(50, 4 + Math.max(0, S.wave - 1) * 3.5) + S.warp * 12; },
     get stress() { return S.stress; },
+    get boardCanvas() { return board.canvas; },
+    get flatHud() { return flatHud; },
+    set flatHud(on) { flatHud = on; S.boardKey = ''; },
     // what the music should be doing
     get playerU() { return player.u; },
     get playerPos() { return { u: player.u, v: player.v }; },
