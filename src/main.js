@@ -178,7 +178,10 @@ addEventListener('resize', () => {
 let paused = false;
 let starMotion = localStorage.getItem('neonSwarmStars') !== 'off';
 let showPerf = false; // P (or View / Create on a controller) or the menu turns it on
-const menu = createMenu();
+const menu = createMenu({ onBack: () => { menu.back(); syncMenu(); sfx.blip(); } });
+// phones and tablets get the HTML menu; desktop browsers only for the enemy guide, so its model always has room
+const touchLayout = () => touch.enabled && !renderer.xr.isPresenting;
+const syncMenu = () => menu.setDom(touchLayout() || (menu.showcase && !renderer.xr.isPresenting), !touchLayout());
 scene.add(menu.mesh);
 const showcase = createShowcase();
 scene.add(showcase.group);
@@ -308,7 +311,7 @@ function placeShowcase() {
 // a click or pinch along a ray: presses whatever menu row or button it hits; true if it hit one
 function hitMenu(ray) {
   raycaster.ray.copy(ray);
-  return menu.open ? raycaster.intersectObject(menu.mesh)[0] : null;
+  return menu.open && !menu.dom ? raycaster.intersectObject(menu.mesh)[0] : null; // (the HTML menu takes its own clicks)
 }
 function pressAt(ray) {
   const hit = hitMenu(ray);
@@ -494,8 +497,7 @@ renderer.setAnimationLoop((time, frame) => {
     const L = (p) => input.label(p), el = document.getElementById('padhelp');
     if (el) el.textContent = `${{ none: 'Controller', xbox: 'Controller', playstation: 'PlayStation', nintendo: 'Switch' }[padHelpStyle]}: stick/d-pad move · ${L('south')} fire · ${L('west')} missile · ${L('menu')}: menu`;
   }
-  const flat = touch.enabled && !renderer.xr.isPresenting; // phones and tablets: HTML menu, scoreboard on the screen
-  menu.setDom(flat);
+  const flat = touchLayout(); // phones and tablets: HTML menu, scoreboard on the screen
   if (flat !== game.flatHud) {
     game.flatHud = flat;
     for (const [id, hud] of [['hud', game.boardCanvas], ['hud-powers', game.powersCanvas]]) {
@@ -506,6 +508,7 @@ renderer.setAnimationLoop((time, frame) => {
   if (flat) for (const hud of [game.boardCanvas, game.powersCanvas]) hud.style.display = menu.open ? 'none' : ''; // out of the way of the menu and the guide's model
   touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting && !game.entering, entering: game.entering, entry: game.entry, offering: game.offering, victory: game.victory, audioOn: audioRunning() });
   handleActions();
+  syncMenu();
   view.update(frame, game.joltOffset);
   if (!paused) game.update(dt);
   music.update({ ...game.music, paused });
@@ -516,6 +519,7 @@ renderer.setAnimationLoop((time, frame) => {
     gallery.group.position.set(0, view.eyeY + 0.05, -1.1);
     gallery.update(time);
   }
+  if (!flat) game.boardMesh.visible = !(menu.dom && showcase.group.visible); // it would show behind the guide's model
   if (showcase.group.visible) { if (menu.dom) placeShowcase(); showcase.update(time); } // follows a turn of the phone
   if (menu.open && now - lastMenuDraw > 400) { menu.redraw(); lastMenuDraw = now; } // values that change by themselves
   if (menuButton.visible) menuButton.lookAt(view.head.position);

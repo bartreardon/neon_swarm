@@ -4,7 +4,8 @@ import { createPanel } from './panel.js';
 // onOpen?, onClose?, onSelect?(index) } and each item is { label, value?, onSelect?, onAdjust?(dir) }.
 // Driven by actions (up/down/left/right/select/back) or by a pointer ray hitting the panel (uv).
 // On touch screens the same pages are shown as an HTML list instead (setDom): big rows to tap, and
-// ◀ ▶ buttons on adjustable ones. A page with showcase: true leaves room for the 3D model beside it.
+// ◀ ▶ buttons on adjustable ones. A page with showcase: true leaves room for a 3D model above the list; desktop
+// browsers show just those pages this way, with a BACK button (touch screens have their own).
 const W = 1024, H = 900, ROW = 54, TOP = 150, ROWS = 12;
 
 const CSS = `
@@ -16,6 +17,9 @@ const CSS = `
 #menu-dom.on { display: flex; }
 #menu-dom.split { top: 44%; } /* the 3D model goes in the space above */
 #menu-dom h2 { margin: 0 0 6px; padding: 0 64px; text-align: center; color: #ff6af0; font-size: 22px; letter-spacing: 2px; }
+#menu-dom .back { position: absolute; top: 8px; left: 10px; display: none; padding: 6px 12px; cursor: pointer; font: bold 14px ui-monospace, Menlo, monospace;
+  color: #9fdfff; background: rgba(60, 240, 255, .12); border: 1px solid rgba(60, 240, 255, .5); border-radius: 8px; }
+#menu-dom.mouse .back { display: block; }
 #menu-dom .list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 0 10px; }
 #menu-dom .row { display: flex; align-items: center; gap: 6px; min-height: 50px; margin: 4px 0; padding: 0 6px 0 14px;
   border-radius: 10px; background: rgba(60, 240, 255, .06); font-size: 16px; cursor: pointer; }
@@ -27,7 +31,7 @@ const CSS = `
 #menu-dom .foot { margin: 6px 12px 0; color: #7a9; font-size: 13px; text-align: center; white-space: pre-line; }
 `;
 
-export function createMenu() {
+export function createMenu({ onBack } = {}) {
   const panel = createPanel(W, H, 0.8, 0.8 * (H / W));
   panel.mesh.visible = false;
   panel.mesh.renderOrder = 10;
@@ -37,14 +41,15 @@ export function createMenu() {
   const items = () => page().items();
 
   // --- the HTML version, for touch screens --------------------------------------------------------
-  let dom = false, box = null, built = '';
+  let dom = false, box = null, built = '', shownSel = -1;
   function buildBox() {
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.append(style);
     box = document.createElement('div');
     box.id = 'menu-dom';
-    box.innerHTML = '<h2></h2><div class="list"></div><div class="foot"></div>';
+    box.innerHTML = '<button class="back">BACK</button><h2></h2><div class="list"></div><div class="foot"></div>';
+    box.querySelector('.back').addEventListener('click', () => onBack?.());
     document.body.append(box);
   }
   function drawDom() {
@@ -75,12 +80,14 @@ export function createMenu() {
         return row;
       }));
       listEl.scrollTop = 0;
+      shownSel = -1;
     }
     [...listEl.children].forEach((row, i) => {
       row.classList.toggle('sel', i === sel);
       row.querySelector('.label').textContent = list[i]?.label ?? '';
       row.querySelector('.value').textContent = list[i]?.value ?? '';
     });
+    if (sel !== shownSel) { shownSel = sel; listEl.children[sel]?.scrollIntoView({ block: 'nearest' }); } // keep up with the arrow keys
   }
 
   function clampSel() {
@@ -88,6 +95,7 @@ export function createMenu() {
     sel = Math.max(0, Math.min(n - 1, sel));
     if (sel < scroll) scroll = sel;
     if (sel >= scroll + ROWS) scroll = sel - ROWS + 1;
+    scroll = Math.max(0, Math.min(scroll, n - ROWS)); // (coming back from a longer page)
     page().onSelect?.(sel);
   }
 
@@ -144,12 +152,14 @@ export function createMenu() {
     mesh: panel.mesh,
     get open() { return stack.length > 0; },
     get dom() { return dom; },
-    // the HTML list instead of the 3D panel (touch screens, outside VR)
-    setDom(on) {
+    get showcase() { return !!page()?.showcase; },
+    // the HTML list instead of the 3D panel (never in VR); mouse: with its own BACK button
+    setDom(on, mouse = false) {
       if (on === dom) return;
       dom = on;
       built = '';
-      if (stack.length) { panel.mesh.visible = !dom; box?.classList.toggle('on', dom); draw(); }
+      if (stack.length) { panel.mesh.visible = !dom; draw(); box?.classList.toggle('on', dom); }
+      box?.classList.toggle('mouse', mouse);
     },
     show(p) {
       stack = [p]; sel = 0; scroll = 0; p.onOpen?.(); clampSel(); draw();

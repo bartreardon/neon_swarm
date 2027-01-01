@@ -1181,6 +1181,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     get boardCanvas() { return board.canvas; },
     get powersCanvas() { return powerBoard.canvas; },
     get flatHud() { return flatHud; },
+    get boardMesh() { return board.mesh; },
     set flatHud(on) { flatHud = on; S.boardKey = ''; },
     // what the music should be doing
     get playerU() { return player.u; },
