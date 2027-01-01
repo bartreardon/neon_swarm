@@ -19,7 +19,7 @@ working on the code.
 - **Git:** commit locally. Push only when the user says so, because pushing to main deploys the live site.
   Don't commit untracked files the user added (music, sfx, screenshots) without asking.
 - Screenshots and recordings in the project root are the user's reference material. Git ignores `*.png`
-  (except `icons/*.png`) and `*.mov`.
+  (except `icons/*.png`) `*.mov` and `*.mp4`.
 - Never serve or commit `.certs/` (it holds the HTTPS key).
 - Keep the localStorage keys (`neonSwarm*`) as they are, even if the game is renamed, so players keep their
   scores and settings.
