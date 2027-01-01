@@ -62,6 +62,7 @@ Renaming the repo changes the URL with no redirect, so do that only if the user 
 | `game.js` | The game itself: state `S`, waves, enemies (instanced), shots, power-ups, missiles, bonus stages, scoring, the floating signs (GAME OVER, prompts, initials entry, attract-mode high-score table) and the scoreboard canvas. `createGame()` returns getters and methods used by main.js. |
 | `waves.js` | Enemy types, formation layouts, `difficulty(n)`, `waveKind` (every 5th wave is a boss, every 4th a bonus stage), and Catmull-Rom flight paths: entry, dive, demo, return, and the five rotating bonus-stage patterns. |
 | `boss.js` | Boss models and the fight: pods on pylons and a shielded core, tiers, the entry swoop, and the integrated sway. |
+| `crawler.js` | The mega boss (every 50th wave): a walking six-legged machine with planted feet and two-bone IK, legs shot off one by one, then it flies free with its reactor open. The body is the carrier's hull (`carrierHull`). Difficulty numbers are in `TUNING` at the top. Same interface as `createBoss`. |
 | `ships.js` | Enemy and player models built from simple parts and merged into one vertex-coloured geometry per type. Also power-up icons and the missile model. |
 | `input.js` | Keyboard and gamepad merged into one per-frame state. Uses the standard gamepad mapping, detects Xbox, PlayStation or Nintendo pads for button labels, and merges `touch` movement and fire plus `typed` letters. |
 | `touch.js` | On-screen controls: floating thumb stick, fire zone, missile, menu, fullscreen, game-over yes/no and initials entry. Can flip sides. Feeds `input.touch` and queues actions for `flush()`. |
@@ -75,7 +76,7 @@ Renaming the repo changes the URL with no redirect, so do that only if the user 
 | `scores.js` | Local top-10 table with three-letter initials (localStorage) and the initials-entry state machine. |
 | `audio.js` | Sound effects: synthesized, or overridden by files in `sfx/`. HRTF spatialised, with a limiter, volumes and audio unlock on the first gesture. |
 | `music.js` | Live-generated synthwave sequencer, used when no music files are present. |
-| `tracks.js` | Plays the user's music files from `music/{level,boss,menu,gameover}`, listed by `music/tracks.json`; includes the jukebox. |
+| `tracks.js` | Plays the user's music files from `music/{level,boss,menu,gameover,victory}`, listed by `music/tracks.json`; includes the jukebox. |
 | `perf.js` | FPS and CPU/GPU frame-time panel. |
 | `config.js` | Starting layouts, field size and URL options. |
 

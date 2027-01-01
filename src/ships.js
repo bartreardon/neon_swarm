@@ -216,6 +216,12 @@ export const POWER_ICONS = {
     part(new THREE.TorusGeometry(0.016, 0.005, 6, 16), 0xff3ca0, { p: [0, -0.024, 0], r: [Math.PI / 2, 0, 0] }),
     part(new THREE.CylinderGeometry(0.012, 0.016, 0.01, 12), METAL_ICON, { p: [0, -0.028, 0] }),
   ]),
+  // a green plasma ball in two crossed orbits: double damage
+  plasma: () => merge([
+    part(new THREE.IcosahedronGeometry(0.017, 1), 0x30ff30),
+    part(new THREE.OctahedronGeometry(0.014), WHITE, { s: [0.6, 1.6, 0.6] }),
+    ...pair((s) => part(new THREE.TorusGeometry(0.033, 0.003, 4, 20), 0x30ff30, { r: [0, s * 50 * RAD, s * 30 * RAD] })),
+  ]),
   // a missile standing on end: homing missile
   missile: () => buildMissile().rotateX(Math.PI / 2).scale(1.3, 1.3, 1.3),
   // a hexagonal shield plate with a bright core

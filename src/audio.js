@@ -245,6 +245,11 @@ export const sfx = {
     noise(0.55, 0.55, 'bandpass', 600, 3500, out, 0.03);
     noise(0.4, 0.4, 'lowpass', 800, 200, out, 0.01);
   }),
+  // the crawler putting a foot down: a dull, heavy thud
+  stomp: effect('stomp', (out) => {
+    noise(0.12, 0.3, 'lowpass', 500, 90, out, 0.002);
+    tone('sine', 95, 45, 0.12, 0.3, out);
+  }),
   deflect: effect('deflect', (out) => {
     tone('triangle', 2200, 1500, 0.07, 0.25, out);
     noise(0.05, 0.15, 'highpass', 5000, 7000, out);

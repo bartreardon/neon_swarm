@@ -29,7 +29,7 @@ const DIMS = {
   carrier: { podX: 0.5, podZ: 0.02, core: [0, 0.07, 0.14], podR: 0.14, coreR: 0.13, hullR: 0.3, hullZ: 0.04, shieldR: 0.15, ring: 1.4 },
 };
 
-function cage(size, plateColor, core) { // four armour plates around the core: front, left, right, top
+export function cage(size, plateColor, core) { // four armour plates around the core: front, left, right, top
   const [w, h, d] = size, [cx, cy, cz] = core, t = 0.012 * (w / 0.11);
   return [
     [[w, h, t], [cx, cy, cz + d / 2 + t]],
@@ -68,21 +68,26 @@ function dreadnoughtParts() {
 
 // the carrier: a broad armoured deck with a hangar mouth at the front, a bridge tower, heavy turret pods on
 // outrigger arms and a bank of engines; the core sits in a raised housing in the middle of the deck
-function carrierParts() {
+// (the crawler's body is the same hull in its own colours, without the arms: crawler.js)
+export function carrierHull({ hull: C_HULL, plate: C_PLATE, accent: C_ACCENT, metal = METAL }, arms = true) {
   const D = DIMS.carrier;
-  const hull = new THREE.Mesh(merge([
+  return merge([
     part(new THREE.CylinderGeometry(0.24, 0.28, 0.07, 6), C_HULL, { s: [1.25, 1, 1.35], r: [0, Math.PI / 6, 0] }), // deck
     part(new THREE.BoxGeometry(0.2, 0.05, 0.05), 0x0a0c16, { p: [0, -0.005, 0.33] }), // hangar mouth
     part(new THREE.BoxGeometry(0.24, 0.012, 0.012), C_ACCENT, { p: [0, 0.024, 0.355] }), // hangar lights
     part(new THREE.BoxGeometry(0.08, 0.09, 0.1), C_PLATE, { p: [0, 0.07, -0.2] }), // bridge tower
     part(new THREE.BoxGeometry(0.1, 0.02, 0.03), C_ACCENT, { p: [0, 0.1, -0.15] }), // bridge windows
-    ...pair((s) => part(new THREE.BoxGeometry(0.3, 0.03, 0.1), C_HULL, { p: [s * 0.36, 0, D.podZ], r: [0, 0, s * -4 * RAD] })), // outrigger arms
-    ...pair((s) => part(new THREE.CylinderGeometry(0.045, 0.045, 0.06, 8), METAL, { p: [s * 0.42, 0, D.podZ], r: [0, 0, Math.PI / 2] })), // pod mounts
+    ...(!arms ? [] : pair((s) => part(new THREE.BoxGeometry(0.3, 0.03, 0.1), C_HULL, { p: [s * 0.36, 0, D.podZ], r: [0, 0, s * -4 * RAD] }))), // outrigger arms
+    ...(!arms ? [] : pair((s) => part(new THREE.CylinderGeometry(0.045, 0.045, 0.06, 8), metal, { p: [s * 0.42, 0, D.podZ], r: [0, 0, Math.PI / 2] }))), // pod mounts
     ...pair((s) => part(new THREE.BoxGeometry(0.012, 0.03, 0.34), C_ACCENT, { p: [s * 0.2, 0.04, 0] })), // deck stripes
-    ...[-0.15, -0.05, 0.05, 0.15].map((x) => part(new THREE.CylinderGeometry(0.03, 0.038, 0.06, 8), METAL, { p: [x, 0, -0.38], r: NOSE })),
+    ...[-0.15, -0.05, 0.05, 0.15].map((x) => part(new THREE.CylinderGeometry(0.03, 0.038, 0.06, 8), metal, { p: [x, 0, -0.38], r: NOSE })),
     ...[-0.15, -0.05, 0.05, 0.15].map((x) => part(new THREE.SphereGeometry(0.028, 8, 6), HOT, { p: [x, 0, -0.41] })),
     part(new THREE.CylinderGeometry(0.1, 0.12, 0.05, 8), C_PLATE, { p: [0, 0.035, D.core[2]] }), // core housing
-  ]), shipMaterial(0.5));
+  ]);
+}
+function carrierParts() {
+  const D = DIMS.carrier;
+  const hull = new THREE.Mesh(carrierHull({ hull: C_HULL, plate: C_PLATE, accent: C_ACCENT }), shipMaterial(0.5));
   const core = new THREE.Mesh(merge([part(new THREE.IcosahedronGeometry(0.07, 1), 0xff6020)]), shipMaterial(0.3));
   const pods = [-1, 1].map((s) => new THREE.Mesh(merge([
     part(new THREE.CylinderGeometry(0.07, 0.085, 0.28, 8), C_PLATE, { r: NOSE }),

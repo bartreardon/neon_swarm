@@ -34,6 +34,7 @@ const SCENES = {
   attack: { song: 'main', layers: { pad: 0.5, bass: 0.7, drums: 0.85, arp: 0, stab: 0 } },
   bonus: { song: 'bonus', layers: { pad: 0.5, bass: 0.7, drums: 0.85, arp: 0.5, stab: 0 } },
   boss: { song: 'boss', layers: { pad: 0.7, bass: 0.85, drums: 0.95, arp: 0, stab: 0.6 } },
+  victory: { song: 'bonus', layers: { pad: 0.6, bass: 0.6, drums: 0.5, arp: 0.5, stab: 0 } },
   gameover: { song: 'main', layers: { pad: 0.45, bass: 0, drums: 0, arp: 0, stab: 0 } },
 };
 const SENDS = { pad: [0.45, 0], bass: [0, 0], drums: [0.15, 0], arp: [0.3, 0.35], stab: [0.4, 0.2] }; // [reverb, delay]

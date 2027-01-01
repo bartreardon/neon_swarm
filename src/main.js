@@ -227,7 +227,7 @@ const settingsPage = {
   footer: () => `Saved separately for ${renderer.xr.isPresenting ? 'VR' : 'desktop'}.${menu.dom ? '' : `\nleft/right: change   ${renderer.xr.isPresenting ? 'B' : 'Backspace'}: back`}`,
 };
 
-const catName = { level: 'LEVEL', boss: 'BOSS ', menu: 'MENU ', gameover: 'OVER ' };
+const catName = { level: 'LEVEL', boss: 'BOSS ', menu: 'MENU ', gameover: 'OVER ', victory: 'WIN  ' };
 const jukeboxPage = {
   title: 'JUKEBOX',
   items: () => (music.tracks.length ? [
@@ -238,7 +238,7 @@ const jukeboxPage = {
       onSelect: () => music.playTrack(t),
     })),
   ] : [{ label: 'No music files found: playing generated music' }]),
-  footer: () => 'Add tracks to music/level, boss, menu or gameover,\nthen reload the page.',
+  footer: () => 'Add tracks to music/level, boss, menu, gameover\nor victory, then reload the page.',
   onClose: () => music.stopJukebox(),
 };
 
@@ -503,7 +503,7 @@ renderer.setAnimationLoop((time, frame) => {
     if (flat) document.body.append(hud); else hud.remove();
   }
   if (flat) game.boardCanvas.style.display = menu.open ? 'none' : ''; // out of the way of the menu and the guide's model
-  touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting && !game.entering, entering: game.entering, entry: game.entry, audioOn: audioRunning() });
+  touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting && !game.entering, entering: game.entering, entry: game.entry, offering: game.offering, audioOn: audioRunning() });
   handleActions();
   view.update(frame, game.joltOffset);
   if (!paused) game.update(dt);

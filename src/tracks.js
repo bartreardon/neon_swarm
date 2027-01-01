@@ -9,7 +9,8 @@
 // Two channels: 'game' plays level tracks in random order (never the same one twice in a row) or a
 // looping boss track; 'menu' plays a menu track while paused or on the title, a game over track from game
 // over until the next game starts (through the title screen and the menu too), or a track picked in the
-// jukebox. With no game over tracks, game over gets menu music. Pausing fades the game channel out and keeps its place; resuming carries on from there.
+// jukebox. Winning (the mega boss) plays a victory track in the same way as game over. With no tracks for
+// either, they get menu music. Pausing fades the game channel out and keeps its place; resuming carries on from there.
 import { audioOut } from './audio.js';
 
 const FADE = 1.2, BOSS_FADE = 1.5, QUICK = 0.6, KEEP = 4;
@@ -19,7 +20,7 @@ export async function loadTrackList() {
     const res = await fetch('music/tracks.json', { cache: 'no-store' });
     if (!res.ok) return [];
     const list = await res.json();
-    return ['level', 'boss', 'menu', 'gameover'].flatMap((cat) => (list[cat] ?? []).map((url) => ({
+    return ['level', 'boss', 'menu', 'gameover', 'victory'].flatMap((cat) => (list[cat] ?? []).map((url) => ({
       cat, url, name: decodeURIComponent(url.split('/').pop()).replace(/\.[^.]+$/, ''), bad: false,
     })));
   } catch {
@@ -29,7 +30,7 @@ export async function loadTrackList() {
 
 export function createTrackPlayer(tracks) {
   let ctx = null, game = null, menu = null, duckGain = null;
-  let mode = null, jukebox = null, afterGameOver = false;
+  let mode = null, jukebox = null, ending = null; // ending: 'gameover' or 'victory', until the next game starts
   const nextUp = { level: null, boss: null };
   const cache = new Map(); // url -> Promise<AudioBuffer>, least recently used first
 
@@ -136,7 +137,8 @@ export function createTrackPlayer(tracks) {
     fade(ch, 0, secs);
     later(ch, secs, () => { if (!unless()) hold(ch); });
   }
-  const inMenu = () => mode === 'menu' || mode === 'jukebox' || mode === 'gameover';
+  const isEnding = (m) => m === 'gameover' || m === 'victory';
+  const inMenu = () => mode === 'menu' || mode === 'jukebox' || isEnding(mode);
 
   function enter(next) {
     const prev = mode;
@@ -144,7 +146,7 @@ export function createTrackPlayer(tracks) {
     if (inMenu()) {
       fadeAndHold(game, QUICK, () => !inMenu());
       if (next === 'jukebox') start(menu, jukebox, { loop: true, fadeIn: 0.3 });
-      else if (next === 'gameover') { if (menu.track?.cat !== 'gameover' || !menu.playing) start(menu, pick('gameover', menu.track), { loop: true }); }
+      else if (isEnding(next)) { if (menu.track?.cat !== next || !menu.playing) start(menu, pick(next, menu.track), { loop: true }); }
       else if (prev !== 'menu') start(menu, pick('menu', menu.track), { loop: true });
       return;
     }
@@ -173,7 +175,7 @@ export function createTrackPlayer(tracks) {
     menu = channel(out.bus);
     game.onEnd = () => { if (mode === 'level') start(game, take('level', game.track), { fadeIn: 0.3 }); };
     game.onBad = () => { if (mode === 'level' || mode === 'boss') start(game, take(mode, game.track), { loop: mode === 'boss' }); };
-    menu.onBad = () => { if (mode === 'menu' || mode === 'gameover') start(menu, pick(mode, menu.track), { loop: true }); };
+    menu.onBad = () => { if (mode === 'menu' || isEnding(mode)) start(menu, pick(mode, menu.track), { loop: true }); };
     // decode the first level and boss tracks now, so they're ready when needed
     for (const cat of ['level', 'boss']) { nextUp[cat] = pick(cat); if (nextUp[cat]) load(nextUp[cat]).catch(() => {}); }
     return true;
@@ -183,12 +185,12 @@ export function createTrackPlayer(tracks) {
     tracks,
     update({ scene, paused }) {
       if (!ctx && !build()) return; // waits for the audio context to be unlocked
-      const outOfPlay = paused || scene === 'title' || scene === 'gameover';
-      // game over music runs from game over until a new game starts, title screen and menu included
-      if (scene === 'gameover' && game.track && !game.playing) game.track = null; // the next game starts a fresh track
-      if (scene === 'gameover' && playable('gameover').length) afterGameOver = true;
-      else if (!outOfPlay) afterGameOver = false;
-      const next = jukebox ? 'jukebox' : afterGameOver && outOfPlay ? 'gameover' : outOfPlay ? 'menu'
+      const outOfPlay = paused || scene === 'title' || isEnding(scene);
+      // game over (or victory) music runs from the end of the game until a new game starts, title screen and menu included
+      if (isEnding(scene) && game.track && !game.playing) game.track = null; // the next game starts a fresh track
+      if (isEnding(scene)) ending = scene;
+      else if (!outOfPlay) ending = null;
+      const next = jukebox ? 'jukebox' : ending && outOfPlay && playable(ending).length ? ending : outOfPlay ? 'menu'
         : scene === 'boss' ? 'boss' : 'level';
       if (next !== mode) enter(next);
     },

@@ -147,7 +147,8 @@ export function createTouch({ input, onFullscreen, onEntry }) {
   zoneHandlers(zoneB);
   const tapButton = (btn, action) => btn.addEventListener('pointerdown', (e) => { e.preventDefault(); pending.push(typeof action === 'function' ? action() : action); });
   tapButton(missileBtn, 'missile');
-  tapButton($('.yes'), 'yes');
+  const yesBtn = $('.yes');
+  tapButton(yesBtn, 'yes');
   tapButton($('.no'), 'no');
   // initials entry: ▲/▼ change a letter, tapping a letter selects it, OK finishes
   const entryBox = $('.entry'), letterEls = [...root.querySelectorAll?.('.entry .letter') ?? []];
@@ -191,7 +192,7 @@ export function createTouch({ input, onFullscreen, onEntry }) {
       layout();
     },
     // once per frame: what to show, from the game's state
-    update({ xr, menu, playing, missiles, prompting, entering = false, entry = null, audioOn = true }) {
+    update({ xr, menu, playing, missiles, prompting, entering = false, entry = null, offering = false, audioOn = true }) {
       const show = wanted && !xr;
       if (show !== shown) {
         shown = show;
@@ -214,6 +215,7 @@ export function createTouch({ input, onFullscreen, onEntry }) {
       if (!controls && (stickId !== null || firing.size)) releaseAll();
       missileBtn.style.display = controls && playing && missiles > 0 ? 'block' : 'none';
       missileBtn.textContent = `MSL ${missiles}`;
+      yesBtn.textContent = offering ? 'CONTINUE' : 'PLAY AGAIN';
       prompt.style.display = prompting && !menu ? 'flex' : 'none';
       prompt.style.pointerEvents = prompting ? 'auto' : 'none';
     },

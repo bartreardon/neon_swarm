@@ -8,8 +8,8 @@ Serves http on :8000 and, if .certs/cert.pem + key.pem exist, https on :8443 (We
 Listens on the LAN. Paths with a dot-segment (.certs, .git, ...) are never served; the only exception
 is /rootCA.pem, the public mkcert CA certificate, which the headset installs to trust the https cert.
 
-/music/tracks.json lists the audio files in music/level, music/boss, music/menu and music/gameover at the moment it's
-requested, so tracks dropped into those folders are picked up on the next page load. It also lists sfx/,
+/music/tracks.json lists the audio files in music/level, music/boss, music/menu, music/gameover and music/victory at
+the moment it's requested, so tracks dropped into those folders are picked up on the next page load. It also lists sfx/,
 whose files replace the game's synthesized sound effects. Byte-range requests
 are supported, which Safari's audio player uses.
 """
@@ -39,7 +39,7 @@ except OSError:
 
 def track_manifest():
     out = {}
-    for cat in ("level", "boss", "menu", "gameover"):
+    for cat in ("level", "boss", "menu", "gameover", "victory"):
         folder = os.path.join(MUSIC, cat)
         names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
         out[cat] = [f"music/{cat}/{urllib.parse.quote(n)}" for n in names if n.lower().endswith(AUDIO_EXT) and not n.startswith(".")]
