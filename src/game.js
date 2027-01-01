@@ -937,7 +937,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       : S.mode === 'gameover' ? '' // the floating GAME OVER sign says it all, prompt included
         : S.banner > 0 ? S.bannerText : '';
     const status = S.mode === 'gameover' ? []
-      : S.mode !== 'playing' ? (flatHud ? [] : [['MENU / ESC: OPTIONS', '#9f9']]) : [
+      : S.mode !== 'playing' ? (flatHud ? [] : [['MENU / ESC / TAB: OPTIONS', '#9f9']]) : [
       opts.god && ['GOD MODE', '#ffd23a'],
       S.continues > 0 && [`CONTINUE x${S.continues}`, '#ff9af5'],
       // the kill streak, and how far to the next unlock

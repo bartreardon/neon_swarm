@@ -2,11 +2,13 @@
 // into one state, polled once per frame.
 const held = new Set();
 const tapped = new Set();
-const NO_SCROLL = ['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+// keys whose usual effect in the browser is stopped: scrolling, and Esc leaving fullscreen (see main.js)
+const OURS = ['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape', 'Tab'];
 
 if (globalThis.addEventListener) {
   addEventListener('keydown', (e) => {
-    if (NO_SCROLL.includes(e.code)) e.preventDefault();
+    if (e.code === 'Tab' && (e.ctrlKey || e.altKey || e.metaKey)) return; // switching tabs or apps
+    if (OURS.includes(e.code)) e.preventDefault();
     if (!e.repeat) tapped.add(e.code);
     held.add(e.code);
   });
@@ -15,7 +17,7 @@ if (globalThis.addEventListener) {
 }
 
 const KEY_ACTIONS = {
-  start: ['Enter', 'Space'], pause: ['Escape'], perf: ['KeyP'], bench: ['KeyB'], stress: ['KeyT'],
+  start: ['Enter', 'Space'], pause: ['Escape', 'Tab'], perf: ['KeyP'], bench: ['KeyB'], stress: ['KeyT'],
   recenter: ['KeyC'], muteMusic: ['KeyM'], sfxVol: ['KeyV'],
   // the play-again prompt: Space isn't an answer, so holding fire through a game over doesn't restart
   yes: ['KeyY', 'Enter'], no: ['KeyN'], missile: ['KeyX'],

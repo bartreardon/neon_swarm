@@ -35,11 +35,11 @@ The CA's private key lives in `~/Library/Application Support/mkcert`. Anything h
 | Fire | Space | A / ✕, or RT / R2 |
 | Homing missile (from wave 10) | X | X / □ |
 | Start / resume | Enter / Space | A / ✕ |
-| Menu (pauses) | Esc | Menu / Options |
+| Menu (pauses) | Esc or Tab | Menu / Options |
 | Menu: move / change / select / back | arrows, Enter, Backspace (or click) | d-pad or stick, A / ✕, B / ○ |
 | Play again? (after game over) | Y or Enter / N | Y / △ yes, B / ○ no |
 | Recenter (VR), reset view (desktop) | C | Y / △ |
-| Fullscreen (desktop) | F | |
+| Fullscreen on and off (desktop) | F (use Tab for the menu there: in Safari, Esc leaves fullscreen) | |
 | Mute music | M | (menu) |
 | Playfield height, distance, tilt; star motion | Menu → Settings | Menu → Settings |
 | Music / effects volume | (menu) / V | (menu) |

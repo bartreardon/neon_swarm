@@ -151,6 +151,9 @@ canvas.addEventListener('dblclick', resetView);
 
 // F: fullscreen on desktop. Browsers only allow it straight from a key press, so it's handled here
 // rather than with the other actions (which are processed later, in the frame loop).
+// Esc normally leaves fullscreen; locking the keyboard gives it to the game, for the menu (holding it down still
+// leaves). Firefox 151+ takes that as an option, Chrome and Edge have navigator.keyboard. Safari is documented to take
+// the option too, but Esc still left fullscreen in 27.3, so Tab opens the menu as well, everywhere.
 // iPhone Safari has no fullscreen for pages: there, Add to Home Screen opens the game without browser bars.
 const canFullscreen = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 const standalone = !!(navigator.standalone || globalThis.matchMedia?.('(display-mode: standalone)').matches);
@@ -159,7 +162,10 @@ function toggleFullscreen() {
   if (!canFullscreen || renderer.xr.isPresenting) return;
   const el = document.documentElement;
   if (isFullscreen()) (document.exitFullscreen ?? document.webkitExitFullscreen)?.call(document);
-  else (el.requestFullscreen ?? el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {});
+  else if (el.requestFullscreen) {
+    navigator.keyboard?.lock?.(['Escape'])?.catch?.(() => {});
+    el.requestFullscreen({ keyboardLock: 'browser' }).catch(() => el.requestFullscreen()).catch(() => {}); // (without the lock, if it's refused)
+  } else el.webkitRequestFullscreen?.();
 }
 addEventListener('keydown', (e) => { if (e.code === 'KeyF' && !e.repeat && !game.entering) toggleFullscreen(); }); // (F is a letter while typing initials)
 
@@ -207,7 +213,7 @@ const mainPage = {
   footer: () => (renderer.xr.isPresenting
     ? `${input.label('south')} or pinch: select   ${input.label('east')}: back   left/right: change\n${input.label('menu')}: resume   ${input.label('north')}: recenter`
     : menu.dom ? 'Tap a row to choose, ◀ ▶ to change.\nBACK (top corner) goes back; on this page it resumes.'
-    : 'Enter or click: select   Backspace: back   arrows: move, change\nEsc: resume   drag to look around, double-click to reset'),
+    : 'Enter or click: select   Backspace: back   arrows: move, change\nEsc or Tab: resume   F: full screen   drag to look around, double-click to reset'),
 };
 
 // Display settings live only here, so nothing knocks the playfield around mid-game
