@@ -10,6 +10,7 @@ const KEY = 'neonSwarmView';
 export function createView({ renderer, scene, camera, playfield, field }) {
   const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
   const prof = { desktop: { ...PROFILES.desktop, ...saved.desktop }, vr: { ...PROFILES.vr, ...saved.vr } };
+  if (!SIZES.includes(prof.vr.size)) prof.vr.size = SIZES.at(-1); // saved when there were bigger ones
   const stage = new THREE.Group();
   scene.add(stage);
   stage.add(playfield.group);
@@ -102,7 +103,7 @@ export function createView({ renderer, scene, camera, playfield, field }) {
 
     // the menu's values: height is how far below the eyes in VR, height off the floor on desktop
     get layout() {
-      const pr = prof[mode()], k = field.scale, m = (x, digits) => `${(x * k).toFixed(k >= 10 ? 0 : digits)} m`;
+      const pr = prof[mode()], k = field.scale, m = (x, digits) => `${(x * k).toFixed(digits)} m`;
       return {
         size: `${Math.round(FIELD.width * k)} x ${Math.round(FIELD.length * k)} m`,
         height: mode() === 'vr' ? `${m(pr.below, 2)} below eyes` : m(pr.height, 2),

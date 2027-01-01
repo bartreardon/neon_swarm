@@ -9,8 +9,8 @@ export const PROFILES = {
 };
 
 // VR playfield sizes: everything is enlarged this many times around your eyes, so it fills the same part of your
-// view but looks that much bigger and further away. The last is a football pitch, 68 x 109 m.
-export const SIZES = [1, 3, 10, 34];
+// view but looks that much bigger and further away. (10 and 34 times were tried: no different to look at from 3.)
+export const SIZES = [1, 3];
 
 export const FIELD = {
   width: num('width', 2.0),   // playfield width

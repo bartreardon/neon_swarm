@@ -69,7 +69,7 @@ Renaming the repo changes the URL with no redirect, so do that only if the user 
 | `hands.js` | Vision Pro look-and-pinch (WebXR transient-pointer) for playing and menus without a controller. |
 | `menu.js` | Paged list menu. Drawn on an in-world canvas panel, or as a tappable HTML list (`setDom`) on touch screens. |
 | `view.js` | Where the playfield sits. Separate saved layouts for desktop and VR; in VR the layout is relative to the eyes and set by recenter. |
-| `scenery.js` | Playfield plane, star backdrop and star stream. |
+| `scenery.js` | Playfield plane, star backdrop, nebula (painted once into a cube texture, then two lookups a pixel) and star stream. |
 | `fx.js` | Particles, engine trails and glow sprites. |
 | `gallery.js` | `?ships` gallery, enemy-guide data and the showcase model (`showcase.fit`). |
 | `panel.js` | Canvas-backed text panel in the world. |

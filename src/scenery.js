@@ -59,10 +59,80 @@ export function createBackdrop(count = 2500) {
   return points(pos, col, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, fog: false, depthWrite: false }));
 }
 
+// Nebula clouds all around, behind the stars. The clouds are painted once, at the start, into a cube texture; each
+// frame only looks it up twice. The sky itself stays still (comfort in VR): what moves is a slow drift of light
+// and a slight churn within the clouds. Lives in the stage, so the darkest part stays behind the playfield.
+const SKY_VERTEX = 'varying vec3 dir; void main() { dir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+export function createNebula(renderer) {
+  const sphere = new THREE.SphereGeometry(300, 32, 20);
+  const paint = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    vertexShader: SKY_VERTEX,
+    fragmentShader: `
+      varying vec3 dir;
+      float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float noise(vec3 x) {
+        vec3 i = floor(x), f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+          mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      }
+      float fbm(vec3 p) {
+        float s = 0.0, a = 0.5;
+        for (int i = 0; i < 6; i++) { s += a * noise(p); p = p.yzx * 2.03 + 7.1; a *= 0.5; }
+        return s;
+      }
+      void main() {
+        vec3 d = normalize(dir);
+        vec3 p = d * 2.2 + 20.0;
+        vec3 q = vec3(fbm(p), fbm(p + 5.2), fbm(p + 9.7));       // bends the clouds into swirls
+        float cloud = smoothstep(0.4, 0.78, fbm(p * 1.3 + q * 2.4));
+        float wisps = pow(1.0 - abs(2.0 * fbm(p * 2.0 + q * 3.0) - 1.0), 5.0);
+        vec3 c = mix(vec3(0.16, 0.05, 0.55), vec3(0.75, 0.06, 0.5), smoothstep(0.4, 0.62, q.x)); // violet to magenta
+        c = mix(c, vec3(0.02, 0.42, 0.6), smoothstep(0.46, 0.64, q.y));                         // with teal regions
+        c *= cloud * (0.45 + 0.9 * wisps);
+        gl_FragColor = vec4(sqrt(c), smoothstep(0.3, 0.7, fbm(p * 1.1 + 40.0))); // sqrt: finer steps in the darks
+      }`,
+  });
+  const target = new THREE.WebGLCubeRenderTarget(512);
+  const studio = new THREE.Scene(), painted = new THREE.Mesh(sphere, paint);
+  studio.add(painted);
+  new THREE.CubeCamera(1, 400, target).update(renderer, studio);
+  paint.dispose();
+
+  const uniforms = { map: { value: target.texture }, time: { value: 0 } };
+  const mesh = new THREE.Mesh(sphere, new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: false,
+    uniforms,
+    vertexShader: SKY_VERTEX,
+    fragmentShader: `
+      uniform samplerCube map;
+      uniform float time;
+      varying vec3 dir;
+      void main() {
+        vec3 d = normalize(dir);
+        float a = time * 0.012, s = sin(a), c = cos(a);
+        float drift = textureCube(map, vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z)).a;
+        vec3 cloud = textureCube(map, d + 0.07 * (drift - 0.5) * vec3(d.z, 0.6, -d.x)).rgb;
+        float front = smoothstep(0.55, 1.0, dot(d, normalize(vec3(0.0, -0.25, -1.0)))); // dimmer behind the action
+        gl_FragColor = vec4(cloud * cloud * (0.1 + 0.5 * drift) * (1.0 - 0.55 * front) + vec3(0.0, 0.0, 0.002), 1.0);
+        #include <colorspace_fragment>
+        gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0; // hides banding
+      }`,
+  }));
+  mesh.renderOrder = -10; // first, with everything else drawn over it
+  mesh.frustumCulled = false;
+  mesh.userData.update = (dt) => { uniforms.time.value += dt; };
+  return mesh;
+}
+
 // Stars streaming towards the player, as if flying into the field. A tunnel around the player's line of travel
 // stays empty so nothing flies past your face (comfort in VR). Lives in the stage, so it follows recentering.
 export function createStarStream(count = 1500) {
-  const NEAR = 25, FAR = -180, SPREAD = 90, TUNNEL = 14, STAR = 0.18;
+  const NEAR = 25, FAR = -180, SPREAD = 90, TUNNEL = 14;
   const pos = new Float32Array(count * 3);
   const col = new Float32Array(count * 3);
   const c = new THREE.Color();
@@ -72,16 +142,10 @@ export function createStarStream(count = 1500) {
     pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
   };
   for (let i = 0; i < count; i++) { place(i, FAR + Math.random() * (NEAR - FAR)); starColor(c).toArray(col, i * 3); }
-  const obj = points(pos, col, new THREE.PointsMaterial({ size: STAR, sizeAttenuation: true, vertexColors: true, fog: false, depthWrite: false }));
+  const obj = points(pos, col, new THREE.PointsMaterial({ size: 0.18, sizeAttenuation: true, vertexColors: true, fog: false, depthWrite: false }));
   const attr = obj.geometry.attributes.position;
   obj.frustumCulled = false;
 
-  // enlarged with the playfield, so the stars stay behind it
-  obj.userData.resize = (k, eyeY) => {
-    obj.scale.setScalar(k);
-    obj.position.y = eyeY * (1 - k);
-    obj.material.size = STAR * k; // (point sizes ignore the object's scale)
-  };
   obj.userData.update = (dt, speed) => {
     if (!speed) return;
     for (let i = 0; i < count; i++) {

@@ -4,7 +4,7 @@ import { FIELD, opts } from './config.js';
 import { input } from './input.js';
 import { createPerf } from './perf.js';
 import { createPanel } from './panel.js';
-import { createPlayfield, createBackdrop, createStarStream } from './scenery.js';
+import { createPlayfield, createBackdrop, createNebula, createStarStream } from './scenery.js';
 import { createView } from './view.js';
 import { createGame } from './game.js';
 import { sfx, updateAudio, audioRunning, suspendAudio, canPlayInSilent, playsInSilent, togglePlayInSilent, setWorldScale, cycleVolume, stepVolume, volumes, toggleMute } from './audio.js';
@@ -31,30 +31,26 @@ navigator.xr?.isSessionSupported('immersive-vr').then((ok) => { if (ok) document
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000006);
 scene.fog = new THREE.Fog(0x000006, 6, 16);
-const backdrop = createBackdrop();
-scene.add(new THREE.HemisphereLight(0xaabbff, 0x201030, 1.2), backdrop);
+scene.add(new THREE.HemisphereLight(0xaabbff, 0x201030, 1.2), createBackdrop());
 
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 400);
 const field = { ...FIELD, height: 0, distance: 0, tilt: 0 };
 const playfield = createPlayfield(field);
 const view = createView({ renderer, scene, camera, playfield, field });
 const stars = createStarStream();
-view.stage.add(stars);
+const nebula = createNebula(renderer);
+nebula.visible = localStorage.getItem('neonSwarmNebula') !== 'off';
+view.stage.add(stars, nebula);
 view.update(null, 0);
 
-// the playfield's size in VR (Settings): the sky, haze, sounds and view distance grow with it
+// the playfield's size in VR (Settings): the haze and sounds grow with it; the sky is far enough away to stay as it is
 let worldScale = 1;
 function sizeWorld() {
   const k = field.scale;
-  stars.userData.resize(k, view.eyeY);
   if (k === worldScale) return;
   worldScale = k;
-  backdrop.scale.setScalar(k);
   scene.fog.near = 6 * k;
   scene.fog.far = 16 * k;
-  camera.near = k > 1 ? 0.1 : 0.05;
-  camera.far = 400 * k;
-  camera.updateProjectionMatrix();
   setWorldScale(k);
 }
 
@@ -246,6 +242,7 @@ const settingsPage = {
       { label: renderer.xr.isPresenting ? 'Recenter view' : 'Reset view', onSelect: recenter },
       { label: 'Reset layout', onSelect: () => view.adjust('reset') },
       { label: 'Star motion', value: onOff(starMotion), onAdjust: toggleStars },
+      { label: 'Nebula', value: onOff(nebula.visible), onAdjust: toggleNebula },
       { label: 'Perf panel', value: onOff(showPerf), onAdjust: () => { showPerf = !showPerf; } },
       touch.enabled && { label: 'Touch controls', value: touch.flipped ? 'stick right' : 'stick left', onAdjust: () => touch.flip() },
       canPlayInSilent && touch.enabled && !renderer.xr.isPresenting && { label: 'Play in silent mode', value: onOff(playsInSilent()), onAdjust: togglePlayInSilent },
@@ -291,6 +288,11 @@ const guidePage = {
 function toggleStars() {
   starMotion = !starMotion;
   localStorage.setItem('neonSwarmStars', starMotion ? 'on' : 'off');
+}
+
+function toggleNebula() {
+  nebula.visible = !nebula.visible;
+  localStorage.setItem('neonSwarmNebula', onOff(nebula.visible));
 }
 
 function setPaused(on) {
@@ -539,6 +541,7 @@ renderer.setAnimationLoop((time, frame) => {
   music.update({ ...game.music, paused });
   starSpeed += ((paused || !starMotion ? 0 : game.starSpeed) - starSpeed) * Math.min(1, dt * 1.5); // ease, no jumps
   stars.userData.update(dt, starSpeed);
+  if (starMotion) nebula.userData.update(dt);
   perfPanel.mesh.position.y = view.eyeY - 0.1;
   if (gallery) {
     gallery.group.position.set(0, view.eyeY + 0.05, -1.1);
