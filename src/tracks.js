@@ -93,6 +93,7 @@ export function createTrackPlayer(tracks) {
     ch.src = null;
     s.onended = null;
     try { s.stop(); } catch { /* already stopped */ }
+    s.disconnect(); // so it can't be heard even if the browser doesn't honour the stop (two tracks at once, seen on iPhone)
   }
   async function start(ch, track, { loop = false, offset = 0, fadeIn = FADE } = {}) {
     stopSource(ch);
