@@ -46,6 +46,10 @@ const timeScale = (wave) => Math.min(3, 1 + Math.max(0, wave - 1) / 25);
 const starScale = (wave) => (1 + timeScale(wave)) / 2;
 // shields you can hold at once: 2 to wave 10, 3 to wave 20, 4 to wave 30, then 5
 const maxShields = (wave) => Math.min(5, 2 + Math.floor(Math.max(0, wave - 1) / 10));
+// Lose a life in a boss fight and what you were holding waits in the two front corners: time enough to reach
+// one side, but both only if you go at once (seconds, counted from when you're back in play)
+const SALVAGE_TIME = 1.9, SALVAGE_HURRY = 0.7; // blinking all along, faster for the last part
+const SALVAGE_SPOTS = [[0.88, 0.2], [0.88, 0.38], [0.72, 0.29]];
 const CONTINUE_EVERY = 100000; // points that earn a continue
 const FIRST_LIFE_AT = 20000, LIFE_EVERY = 50000, MAX_LIVES = 6;
 const FLAWLESS_STAR = 10; // seconds of invincibility, starting with the next wave's first attack
@@ -135,9 +139,9 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     time: 0, cooldown: 0, respawn: 0, demoT: 2, overT: 0, invuln: 0, diveTimer: 2, fireTimer: 3, nextWave: 0, waveDone: false,
     banner: 0, bannerText: '', lock: 0, muzzle: 0, star: 0, starOnAttack: 0, hitThisWave: false, nextLifeAt: FIRST_LIFE_AT, jolt: 0, warp: 0, sway: 0,
     bonus: false, bonusHits: 0, bonusTotal: 0,
-    continues: 0, nextContinueAt: CONTINUE_EVERY, offer: false, // offer: CONTINUE? is up (out of lives, or after winning)
+    continues: 0, nextContinueAt: CONTINUE_EVERY, offer: false, // offer: CONTINUE? is up (out of lives), or KEEP PLAYING? (after winning)
     won: false, victory: false, fireworkT: 0, // won: beaten the mega boss this game; victory: the YOU WIN sign is up
-    power: null, powerTime: 0, shield: 0, rapid: 0, laser: 0, plasma: 0, streak: 0, beamTick: 0, beamSfx: 0, missiles: 0,
+    power: null, powerTime: 0, shield: 0, shielded: false, rapid: 0, laser: 0, plasma: 0, streak: 0, beamTick: 0, beamSfx: 0, missiles: 0,
     stress: 0, emitAcc: 0, boardKey: '', powerKey: null,
   };
   let D = difficulty(1);
@@ -148,6 +152,8 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   const ctx = () => ({ L, HW, head: headLocal(), playerU: player.u });
   const worldOf = (o) => root.localToWorld(new THREE.Vector3(o.u, o.h ?? 0, -o.v));
   const alivePos = (e) => () => (e.alive ? worldOf(e) : null);
+  // (a carrier becomes the dreadnought inside it)
+  const bossName = () => ({ carrier: 'CARRIER', crawler: 'CRAWLER' }[boss?.kind] ?? 'DREADNOUGHT');
   const banner = (text, secs) => { S.bannerText = text; S.banner = secs; };
 
   // --- enemies and paths ------------------------------------------------------------------------
@@ -218,6 +224,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     S.nextWave = 0;
     S.waveDone = false;
     S.warp = 1;
+    S.shielded = S.shield > 0; // had a shield at some point this wave
     enemies = [];
     if (boss) { boss.dispose(); boss = null; }
     sfx.wave();
@@ -262,7 +269,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       root, fx, sfx, L, num: S.wave / 5, bombSpeed: D.bombSpeed, headLocal, player, worldOf,
       fireBomb(u, v, h, vu, vv) { if (player.alive && S.mode === 'playing') bombs.push({ u, v, h, vu, vv }); },
       spawnMinion(u, v, h, dir, key = 'D') { startDive(makeEnemy(key, { u, v, h }), 'mini', dir); },
-      dropPower(kind, u, v) { powers.push({ kind, u, v, h: 0.06 }); },
+      dropPower(kind, u, v) { powers.push({ kind, u: clamp(u, -0.85, 0.85), v, h: 0.06 }); },
       addScore(n) { S.score += n; },
       banner,
       jolt(n) { S.jolt = Math.max(S.jolt, n); },
@@ -270,7 +277,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       onDefeated(u, v) {
         const points = 5000 * (S.wave / 5) * (mega ? 2 : 1);
         S.score += points;
-        banner(`${mega ? 'MEGA BOSS' : 'BOSS'} DESTROYED +${points}`, 3);
+        banner(`${bossName()} DESTROYED +${points}`, 3);
         for (const [i, kind] of ['star', pick(DROPS), pick(DROPS), ...(mega ? ['shield', 'missile'] : [])].entries()) powers.push({ kind, u: clamp(u + (i - (mega ? 2 : 1)) * 0.2, -HW + 0.1, HW - 0.1), v, h: 0.06 });
         sfx.bonus();
       },
@@ -319,7 +326,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     sfx.extraLife();
   }
 
-  // the mega boss is beaten, and with it the game. CONTINUE? carries on to the next wave with everything you
+  // the mega boss is beaten, and with it the game. KEEP PLAYING? carries on to the next wave with everything you
   // have (it doesn't use up a continue), to play on for a higher score
   function win() {
     Object.assign(S, { mode: 'gameover', won: true, victory: true, offer: true, lock: 2, fireworkT: 0 });
@@ -342,6 +349,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   // the game is really over: initials (if it made the table), then the play-again prompt
   function endGame() {
     S.offer = false;
+    powers = powers.filter((p) => p.life === undefined);
     S.entryRank = opts.god ? 0 : scores.rankOf(S.score); // invincible games don't count
     S.entry = S.entryRank ? createEntry() : null;
     S.lastRank = 0;
@@ -449,6 +457,19 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     input.rumble(0.3, 0.6, 250);
   }
 
+  // what you were holding, one of each, split between the front corners (which side gets what is random).
+  // Shields are always gone by the time you die, so one comes back if you had any this wave.
+  function salvage() {
+    powers = powers.filter((p) => p.life === undefined);
+    const held = [S.power, S.shielded && 'shield', ...['rapid', 'laser', 'plasma'].filter((k) => S[k] > 0)].filter(Boolean);
+    const first = Math.random() < 0.5 ? -1 : 1;
+    held.forEach((kind, i) => {
+      const [u, v] = SALVAGE_SPOTS[i >> 1];
+      powers.push({ kind, u: u * (i % 2 ? -first : first), v, h: 0.06, life: SALVAGE_TIME });
+    });
+    S.shielded = false;
+  }
+
   function hurtPlayer() {
     if (opts.god) { S.invuln = 1; fx.explode(player.u, player.v, 0.05, 0xffffff, 20, 0.5); return; }
     S.hitThisWave = true;
@@ -468,6 +489,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     player.alive = false;
     bombs = [];
     beams = [];
+    if (boss && !boss.done) salvage();
     S.power = null;
     S.rapid = S.laser = S.plasma = S.streak = 0;
     S.lives--;
@@ -502,7 +524,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     S.sway = Math.sin(S.time * 0.6) * 0.12;
     const playing = S.mode === 'playing';
 
-    if (S.mode === 'gameover' && S.offer) { // CONTINUE? Y / N
+    if (S.mode === 'gameover' && S.offer) { // CONTINUE? or KEEP PLAYING? Y / N
       if (S.lock <= 0 && input.actions.has('yes')) { if (S.victory) playOn(); else continueGame(); }
       else if (S.lock <= 0 && input.actions.has('no')) { endGame(); S.lock = 0.6; }
     } else if (S.mode === 'gameover' && S.entry) { // NEW HIGH SCORE: initials first
@@ -610,7 +632,10 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     for (const e of enemies) if (e.alive) updateEnemy(e, dt);
     for (const s of shots) { s.u += s.vu * dt; s.v += 4.5 * dt; }
     for (const b of bombs) { b.u += b.vu * dt; b.v += b.vv * dt; b.h = Math.max(0.03, b.h - dt * 1.2); }
-    for (const p of powers) p.v -= 0.5 * dt;
+    for (const p of powers) {
+      if (p.life === undefined) p.v -= 0.5 * dt;
+      else if (player.alive && playing) p.life -= dt; // (waits for you to be back)
+    }
     shots = shots.filter((s) => s.v < L + 0.3 && Math.abs(s.u) < HW + 0.2);
     bombs = bombs.filter((b) => b.v > -0.3 && Math.abs(b.u) < HW + 0.3);
 
@@ -648,12 +673,13 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
 
     if (player.alive && playing) {
       powers = powers.filter((p) => {
-        if (!near(p, player, 0.14)) return p.v > -0.2;
+        if (!near(p, player, 0.14)) return p.v > -0.2 && !(p.life <= 0);
         // weapons stack: a pickup adds its time (switching weapon keeps the time you had)
         let label = POWERS[p.kind].label;
         const longer = timeScale(S.wave), starLonger = starScale(S.wave);
         if (p.kind === 'shield') {
           const most = maxShields(S.wave);
+          S.shielded = true;
           if (S.shield >= most) { S.score += 1000; label = 'SHIELDS FULL  +1000'; }
           else if (++S.shield > 1) label = `SHIELD x${S.shield}`;
         }
@@ -845,18 +871,21 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     bombs.forEach((b, i) => { put(bombMesh, i, b.u, b.h, b.v, t * 5, t * 3); fx.glowSmall(b.u, b.h, b.v, 0xff4a3a, 0.9); });
     bombMesh.count = bombs.length;
     for (const m of Object.values(powerIcons)) m.count = 0;
+    let shown = 0;
     powers.forEach((p, i) => {
+      if (p.life !== undefined && (p.life > SALVAGE_HURRY ? (t * 3) % 1 > 0.7 : (t * 10) % 1 > 0.5)) return; // blinked off
+      const n = shown++;
       const c = POWERS[p.kind].color, h = 0.08 + Math.sin(t * 4 + i) * 0.015;
       const icon = powerIcons[p.kind];
       put(icon, icon.count++, p.u, h, p.v, 0, Math.sin(t * 2 + i) * 0.6, 0); // faces you, rocking gently
-      put(ringMesh, i, p.u, h, p.v, 0.3, t * 3 + i, 0);
-      ringMesh.setColorAt(i, color.set(c));
+      put(ringMesh, n, p.u, h, p.v, 0.3, t * 3 + i, 0);
+      ringMesh.setColorAt(n, color.set(c));
       const pulse = (t * 1.5 + i * 0.3) % 1; // ripples outwards and fades
-      put(markMesh, i, p.u, 0.004, p.v, 0, 0, 0, 0.8 + pulse * 0.8);
-      markMesh.setColorAt(i, color.set(c).multiplyScalar(0.8 * (1 - pulse)));
+      put(markMesh, n, p.u, 0.004, p.v, 0, 0, 0, 0.8 + pulse * 0.8);
+      markMesh.setColorAt(n, color.set(c).multiplyScalar(0.8 * (1 - pulse)));
       fx.glowBig(p.u, h, p.v, c, 0.7);
     });
-    ringMesh.count = markMesh.count = powers.length;
+    ringMesh.count = markMesh.count = shown;
     const tinted = [...Object.values(visuals), ringMesh, markMesh];
     for (const m of [...tinted, ...Object.values(powerIcons), shotMesh, bombMesh, beamCore, beamGlow, missileMesh]) m.instanceMatrix.needsUpdate = true;
     for (const m of tinted) m.instanceColor.needsUpdate = true;
@@ -915,7 +944,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       S.streak >= 10 && [S.streak < LASER_AT ? `STREAK ${S.streak}/${S.streak < RAPID_AT ? RAPID_AT : LASER_AT}` : `STREAK ${S.streak}`, '#9fdfff'],
     ].filter(Boolean);
     const bossBar = boss && !boss.done && !msg ? Math.ceil(boss.hpFrac * 60) : -1;
-    const key = `${flatHud}|${S.score}|${S.hi}|${S.wave}|${S.lives}|${msg}|${status.map((x) => x[0]).join()}|${bossBar}`;
+    const key = `${flatHud}|${S.score}|${S.hi}|${S.wave}|${S.lives}|${msg}|${status.map((x) => x[0]).join()}|${bossBar}|${bossName()}`;
     if (key === S.boardKey) return;
     S.boardKey = key;
     const { ctx: c, canvas } = board;
@@ -944,9 +973,9 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     c.textAlign = 'center'; c.fillStyle = '#ff6af0';
     fitText(c, msg, 512, 182, 46, 940);
     if (bossBar >= 0) { // boss health
-      c.fillStyle = '#ff2050'; c.textAlign = 'left'; fitText(c, 'BOSS', 140, 188, 34, 120);
-      c.strokeStyle = '#ff2050'; c.lineWidth = 3; c.strokeRect(250, 188, 620, 34);
-      c.fillRect(255, 193, 610 * (bossBar / 60), 24);
+      c.fillStyle = '#ff2050'; c.textAlign = 'right'; fitText(c, bossName(), 300, 188, 34, 230);
+      c.strokeStyle = '#ff2050'; c.lineWidth = 3; c.strokeRect(320, 188, 620, 34);
+      c.fillRect(325, 193, 610 * (bossBar / 60), 24);
     }
     board.refresh();
   }
@@ -989,26 +1018,32 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     halo.scale.set(1.04, 1.12, 1);
     halo.position.z = 0.002;
     group.add(halo);
-    const prompt = createPanel(1024, 160, 1.0, 0.156);
+    const prompt = createPanel(1024, 216, 1.0, 0.211); // (the last line's only used after winning)
     // redrawn when the controller changes, so the button names match the one in your hands
     const drawPrompt = () => {
       const p = prompt.ctx;
-      p.clearRect(0, 0, 1024, 160);
+      p.clearRect(0, 0, 1024, 216);
       p.textAlign = 'center';
       p.textBaseline = 'middle';
       p.shadowColor = '#3cf0ff';
       p.shadowBlur = 14;
       p.fillStyle = '#bff8ff';
       p.font = 'bold 84px ui-monospace, Menlo, monospace';
-      p.fillText(S.offer ? `CONTINUE?  Y / N` : 'PLAY AGAIN?  Y / N', 512, 62, 990);
+      const keepPlaying = S.offer && S.victory;
+      p.fillText(`${keepPlaying ? 'KEEP PLAYING' : S.offer ? 'CONTINUE' : 'PLAY AGAIN'}?  Y / N`, 512, 62, 990);
       p.shadowBlur = 0;
+      if (keepPlaying) {
+        p.fillStyle = '#ffd23a';
+        p.font = 'bold 46px ui-monospace, Menlo, monospace';
+        p.fillText('GO FOR THE HIGH SCORE', 512, 132, 990);
+      }
       p.fillStyle = '#7fb8c8';
       p.font = '34px ui-monospace, Menlo, monospace';
-      p.fillText(`controller: ${input.label?.('north') ?? 'Y'} yes   ${input.label?.('east') ?? 'B'} no${!S.offer ? '' : S.victory ? '   play on for a high score' : `   (${S.continues} left)`}`, 512, 134, 990);
+      p.fillText(`controller: ${input.label?.('north') ?? 'Y'} yes   ${input.label?.('east') ?? 'B'} no${S.offer && !keepPlaying ? `   (${S.continues} left)` : ''}`, 512, keepPlaying ? 188 : 134, 990);
       prompt.refresh();
     };
     drawPrompt();
-    prompt.mesh.position.set(0, -0.27, 0.01);
+    prompt.mesh.position.set(0, -0.2975, 0.01);
     group.add(prompt.mesh);
     group.visible = false;
     root.add(group);
@@ -1153,7 +1188,8 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     playerVRange: { vMin: PLAYER_V_MIN, vMax: PLAYER_V_MAX },
     get playing() { return S.mode === 'playing'; },
     get missiles() { return S.missiles; },
-    get offering() { return S.mode === 'gameover' && S.offer; }, // the prompt is CONTINUE? rather than PLAY AGAIN?
+    get offering() { return S.mode === 'gameover' && S.offer; }, // the prompt is CONTINUE? (or KEEP PLAYING?) rather than PLAY AGAIN?
+    get victory() { return S.victory; },
     get prompting() { return S.mode === 'gameover'; },
     // initials entry: letter keys and buttons belong to it while it's up
     get entering() { return S.mode === 'gameover' && !!S.entry; },

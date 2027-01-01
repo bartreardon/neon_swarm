@@ -28,8 +28,8 @@ const CSS = `
 #touch .begin:active { background: none; color: #fff; }
 #touch .full { top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); font-size: 20px; padding: 6px 12px; }
 #touch .missile { width: 84px; height: 84px; border-radius: 50%; padding: 0; color: #ffb38a; border-color: rgba(255, 138, 80, .75); display: none; }
-#touch .prompt { left: 50%; transform: translateX(-50%); bottom: calc(22% + env(safe-area-inset-bottom)); display: none; gap: 18px; pointer-events: none; }
-#touch .prompt button { position: static; font-size: 18px; padding: 14px 22px; }
+#touch .prompt { width: max-content; left: 50%; transform: translateX(-50%); bottom: calc(22% + env(safe-area-inset-bottom)); display: none; gap: 18px; pointer-events: none; }
+#touch .prompt button { position: static; white-space: nowrap; font-size: 18px; padding: 14px 22px; }
 #touch .entry { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(6% + env(safe-area-inset-bottom));
   display: none; gap: 12px; align-items: center; pointer-events: auto; background: rgba(4, 8, 32, .75); border-radius: 16px; padding: 8px 12px; }
 #touch .entry .col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
@@ -192,7 +192,7 @@ export function createTouch({ input, onFullscreen, onEntry }) {
       layout();
     },
     // once per frame: what to show, from the game's state
-    update({ xr, menu, playing, missiles, prompting, entering = false, entry = null, offering = false, audioOn = true }) {
+    update({ xr, menu, playing, missiles, prompting, entering = false, entry = null, offering = false, victory = false, audioOn = true }) {
       const show = wanted && !xr;
       if (show !== shown) {
         shown = show;
@@ -215,7 +215,7 @@ export function createTouch({ input, onFullscreen, onEntry }) {
       if (!controls && (stickId !== null || firing.size)) releaseAll();
       missileBtn.style.display = controls && playing && missiles > 0 ? 'block' : 'none';
       missileBtn.textContent = `MSL ${missiles}`;
-      yesBtn.textContent = offering ? 'CONTINUE' : 'PLAY AGAIN';
+      yesBtn.textContent = offering ? (victory ? 'KEEP PLAYING' : 'CONTINUE') : 'PLAY AGAIN';
       prompt.style.display = prompting && !menu ? 'flex' : 'none';
       prompt.style.pointerEvents = prompting ? 'auto' : 'none';
     },

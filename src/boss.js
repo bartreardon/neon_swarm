@@ -147,7 +147,7 @@ export function buildBossModel(kind = 'dreadnought') {
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const smooth = (t) => t * t * (3 - 2 * t);
-const lerp = THREE.MathUtils.lerp;
+const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp;
 const WHITE = new THREE.Color(1, 1, 1), SCORCHED = new THREE.Color(1, 0.45, 0.4);
 const DETACH_EVERY = 13, DETACH_TIME = 6; // seconds between pod sorties, and how long one lasts
 
@@ -189,7 +189,7 @@ export function createBoss(api, opts = {}) {
     M.group.scale.setScalar(0.3);
     api.banner('THE DREADNOUGHT BREAKS FREE', 2.5);
   } else {
-    api.banner(kind === 'carrier' ? 'WARNING  CARRIER APPROACHING' : 'WARNING  BOSS APPROACHING', 4);
+    api.banner(`${kind.toUpperCase()} APPROACHING`, 4);
     sfx.whoosh(() => (B.done ? null : api.worldOf(B)), 4);
   }
 
@@ -222,8 +222,9 @@ export function createBoss(api, opts = {}) {
     api.bigBoom();
     api.jolt(0.6);
     api.addScore(500 * num);
+    const other = 1 - i, inwards = p.u > 0 ? -0.2 : 0.2;
     api.dropPower(Math.random() < 0.5 ? 'double' : 'spread', p.u, p.v);
-    const other = 1 - i;
+    if (kind === 'carrier') api.dropPower(B.pods[other] > 0 ? 'shield' : 'rapid', clamp(p.u, -0.85, 0.85) + inwards, p.v);
     if (other === B.shieldedPod && B.pods[other] > 0) { // the other pod's shield goes down
       M.podShields[other].visible = false;
       shatter(podPos(other), false);
@@ -250,7 +251,7 @@ export function createBoss(api, opts = {}) {
   function die() {
     B.state = 'dying';
     B.dieT = 0;
-    api.banner(kind === 'carrier' ? 'CARRIER DESTROYED' : 'BOSS DESTROYED', 3);
+    api.banner(`${kind.toUpperCase()} DESTROYED`, 3);
   }
 
   function hitFlash(mesh) { B.flash.set(mesh, 0.1); }

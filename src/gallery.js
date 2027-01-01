@@ -24,7 +24,7 @@ const ENTRIES = [
   ['missile', 'Homing missile', 'hold 5', 'From wave 10. Fire with X (or pinch with your other hand). Splash damage. Some pickups hold two.'],
   ['boss', 'Dreadnought', 'boss 1-6', 'Core shielded until both pods die. Boss 3+: a shielded pod. 5+: pods detach.'],
   ['carrier', 'Carrier', 'boss 7+', 'Pods shield and detach. When it dies, the dreadnought inside breaks out.'],
-  ['crawler', 'Crawler', 'wave 50', 'Armoured until you shoot off all six legs. Then it flies, reactor open. Beat it to win.'],
+  ['crawler', 'Crawler', 'wave 50', 'Armoured until all six legs are shot off, a piece at a time. Then it flies: break the reactor, then its core.'],
 ];
 
 function build(key) {

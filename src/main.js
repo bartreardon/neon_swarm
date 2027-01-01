@@ -504,7 +504,7 @@ renderer.setAnimationLoop((time, frame) => {
     }
   }
   if (flat) for (const hud of [game.boardCanvas, game.powersCanvas]) hud.style.display = menu.open ? 'none' : ''; // out of the way of the menu and the guide's model
-  touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting && !game.entering, entering: game.entering, entry: game.entry, offering: game.offering, audioOn: audioRunning() });
+  touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting && !game.entering, entering: game.entering, entry: game.entry, offering: game.offering, victory: game.victory, audioOn: audioRunning() });
   handleActions();
   view.update(frame, game.joltOffset);
   if (!paused) game.update(dt);
