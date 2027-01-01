@@ -498,11 +498,12 @@ renderer.setAnimationLoop((time, frame) => {
   menu.setDom(flat);
   if (flat !== game.flatHud) {
     game.flatHud = flat;
-    const hud = game.boardCanvas;
-    hud.id = 'hud';
-    if (flat) document.body.append(hud); else hud.remove();
+    for (const [id, hud] of [['hud', game.boardCanvas], ['hud-powers', game.powersCanvas]]) {
+      hud.id = id;
+      if (flat) document.body.append(hud); else hud.remove();
+    }
   }
-  if (flat) game.boardCanvas.style.display = menu.open ? 'none' : ''; // out of the way of the menu and the guide's model
+  if (flat) for (const hud of [game.boardCanvas, game.powersCanvas]) hud.style.display = menu.open ? 'none' : ''; // out of the way of the menu and the guide's model
   touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting && !game.entering, entering: game.entering, entry: game.entry, offering: game.offering, audioOn: audioRunning() });
   handleActions();
   view.update(frame, game.joltOffset);

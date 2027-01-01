@@ -59,7 +59,7 @@ Drag with the mouse to look around; double-click resets the view. The game pause
 
 Desktop and VR save their playfield layouts separately. The VR layout is relative to your eye height, measured when you enter VR or recenter, so it works seated or standing.
 
-URL options: `?wave=5` starts at wave 5 (the first boss; `?wave=4` is a bonus stage), `?god=1` makes you invincible, `?ships` shows the enemy designs up close, plus `width`, `length`, `eyeh` (desktop eye height), `eye` (bench pixels per eye) and `fbscale` (XR framebuffer scale).
+URL options: `?wave=5` starts at wave 5 (the first boss; `?wave=4` is a bonus stage), `?god=1` makes you invincible (GOD MODE shows on the scoreboard, and the score doesn't count for the high-score table), `?ships` shows the enemy designs up close, plus `width`, `length`, `eyeh` (desktop eye height), `eye` (bench pixels per eye) and `fbscale` (XR framebuffer scale).
 
 ## Power-ups and scoring
 

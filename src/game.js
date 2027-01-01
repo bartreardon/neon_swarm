@@ -123,6 +123,11 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   const board = createPanel(1024, 256, 1.6, 0.4);
   let flatHud = false; // on touch screens the board's canvas is shown flat at the top of the screen instead
   root.add(board.mesh);
+  // what you're carrying, one row each, on its own panel to the right of the scoreboard (gone when empty)
+  const POW_W = 400, POW_ROW = 46, POW_H = 16 + 7 * POW_ROW;
+  const powerBoard = createPanel(POW_W, POW_H, 0.6, 0.6 * POW_H / POW_W);
+  powerBoard.mesh.position.set(0.8 + 0.03 + 0.3, 0.2 - 0.3 * POW_H / POW_W, 0); // tops level
+  board.mesh.add(powerBoard.mesh);
 
   // --- state ------------------------------------------------------------------------------------
   const S = {
@@ -133,7 +138,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     continues: 0, nextContinueAt: CONTINUE_EVERY, offer: false, // offer: CONTINUE? is up (out of lives, or after winning)
     won: false, victory: false, fireworkT: 0, // won: beaten the mega boss this game; victory: the YOU WIN sign is up
     power: null, powerTime: 0, shield: 0, rapid: 0, laser: 0, plasma: 0, streak: 0, beamTick: 0, beamSfx: 0, missiles: 0,
-    stress: 0, emitAcc: 0, boardKey: '',
+    stress: 0, emitAcc: 0, boardKey: '', powerKey: null,
   };
   let D = difficulty(1);
   const player = { u: 0, v: PLAYER_V_MAX, h: 0.05, alive: true, bank: 0 };
@@ -318,7 +323,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   // have (it doesn't use up a continue), to play on for a higher score
   function win() {
     Object.assign(S, { mode: 'gameover', won: true, victory: true, offer: true, lock: 2, fireworkT: 0 });
-    S.hi = Math.max(S.hi, S.score);
+    if (!opts.god) S.hi = Math.max(S.hi, S.score);
     shots = []; bombs = []; beams = []; missiles = []; powers = [];
     sfx.bonus();
     sfx.extraLife();
@@ -337,7 +342,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
   // the game is really over: initials (if it made the table), then the play-again prompt
   function endGame() {
     S.offer = false;
-    S.entryRank = scores.rankOf(S.score);
+    S.entryRank = opts.god ? 0 : scores.rankOf(S.score); // invincible games don't count
     S.entry = S.entryRank ? createEntry() : null;
     S.lastRank = 0;
   }
@@ -472,7 +477,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
       S.mode = 'gameover';
       S.lock = 1.5; // "GAME OVER" on its own for a moment, then initials (if it made the table), then the prompt
       if (S.continues > 0) S.offer = true; else endGame();
-      S.hi = Math.max(S.hi, S.score);
+      if (!opts.god) S.hi = Math.max(S.hi, S.score);
     }
   }
 
@@ -715,6 +720,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     stressEffects(dt);
     sync();
     drawBoard();
+    drawPowers();
   }
 
   function stressEffects(dt) {
@@ -857,6 +863,38 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     fx.sync(t);
   }
 
+  function drawPowers() {
+    const rows = S.mode !== 'playing' ? [] : [
+      S.star > 0 && ['INVINCIBLE', Math.ceil(S.star), '#ffd23a'],
+      S.shield > 0 && ['SHIELD', `x${S.shield}`, '#60ff90'],
+      S.power && [STATUS[S.power], Math.ceil(S.powerTime), S.power === 'spread' ? '#ff8c2e' : '#40e0ff'],
+      S.rapid > 0 && ['RAPID', Math.ceil(S.rapid), '#a070ff'],
+      S.laser > 0 && ['LASER', Math.ceil(S.laser), '#ff3ca0'],
+      S.plasma > 0 && ['DAMAGE x2', Math.ceil(S.plasma), '#50ff50'],
+      S.missiles > 0 && ['MISSILES', `x${S.missiles}`, '#ff8a50'],
+    ].filter(Boolean);
+    const key = rows.join('|');
+    if (key === S.powerKey) return;
+    S.powerKey = key;
+    powerBoard.mesh.visible = rows.length > 0;
+    const { ctx: c } = powerBoard;
+    c.clearRect(0, 0, POW_W, POW_H);
+    if (rows.length) {
+      c.fillStyle = 'rgba(4, 8, 32, 0.6)';
+      c.beginPath();
+      c.roundRect(4, 4, POW_W - 8, 8 + rows.length * POW_ROW, 20);
+      c.fill();
+      c.textBaseline = 'middle';
+      rows.forEach(([name, value, colour], i) => {
+        const y = 8 + (i + 0.5) * POW_ROW;
+        c.fillStyle = colour;
+        c.textAlign = 'left'; fitText(c, name, 24, y, 34, 250);
+        c.textAlign = 'right'; fitText(c, String(value), POW_W - 24, y, 34, 90);
+      });
+    }
+    powerBoard.refresh();
+  }
+
   // fill text, shrinking the font if it would be wider than maxWidth
   function fitText(c, text, x, y, size, maxWidth) {
     c.font = `bold ${size}px ui-monospace, Menlo, monospace`;
@@ -871,13 +909,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
         : S.banner > 0 ? S.bannerText : '';
     const status = S.mode === 'gameover' ? []
       : S.mode !== 'playing' ? (flatHud ? [] : [['MENU / ESC: OPTIONS', '#9f9']]) : [
-      S.star > 0 && [`INVINCIBLE ${Math.ceil(S.star)}`, '#ffd23a'],
-      S.shield > 0 && [S.shield > 1 ? `SHIELD x${S.shield}` : 'SHIELD', '#60ff90'],
-      S.power && [`${STATUS[S.power]} ${Math.ceil(S.powerTime)}`, S.power === 'spread' ? '#ff8c2e' : '#40e0ff'],
-      S.rapid > 0 && [`RAPID ${Math.ceil(S.rapid)}`, '#a070ff'],
-      S.laser > 0 && [`LASER ${Math.ceil(S.laser)}`, '#ff3ca0'],
-      S.plasma > 0 && [`DAMAGE x2 ${Math.ceil(S.plasma)}`, '#50ff50'],
-      S.missiles > 0 && [`MISSILES ${S.missiles}`, '#ff8a50'],
+      opts.god && ['GOD MODE', '#ffd23a'],
       S.continues > 0 && [`CONTINUE x${S.continues}`, '#ff9af5'],
       // the kill streak, and how far to the next unlock
       S.streak >= 10 && [S.streak < LASER_AT ? `STREAK ${S.streak}/${S.streak < RAPID_AT ? RAPID_AT : LASER_AT}` : `STREAK ${S.streak}`, '#9fdfff'],
@@ -1112,6 +1144,7 @@ export function createGame({ field, root, input, headLocal, onBigBoom = () => {}
     get starSpeed() { return Math.min(50, 4 + Math.max(0, S.wave - 1) * 3.5) + S.warp * 12; },
     get stress() { return S.stress; },
     get boardCanvas() { return board.canvas; },
+    get powersCanvas() { return powerBoard.canvas; },
     get flatHud() { return flatHud; },
     set flatHud(on) { flatHud = on; S.boardKey = ''; },
     // what the music should be doing

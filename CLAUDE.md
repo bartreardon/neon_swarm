@@ -39,7 +39,7 @@ URL parameters for playtesting (src/config.js):
 | Parameter | Effect |
 |---|---|
 | `?wave=N` | start at wave N |
-| `?god` | invincible |
+| `?god` | invincible; scores don't count |
 | `?ships` | gallery of every enemy design |
 | `width=`, `length=` | playfield size |
 | `eyeh=` | desktop camera height |
