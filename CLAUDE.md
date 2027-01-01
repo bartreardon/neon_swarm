@@ -86,7 +86,9 @@ Renaming the repo changes the URL with no redirect, so do that only if the user 
 - h is height above the plane.
 - v runs away from the player, length `L` = 3.2.
 
-All distances are in metres. The world origin is the player's feet (WebXR `local-floor`).
+All distances are in metres, except that in VR the playfield group can be enlarged (`field.scale`, Settings →
+Playfield size) around the player's eyes. Game code ignores that; world-space code (sound, hands, fog, point sizes)
+has to allow for it. The world origin is the player's feet (WebXR `local-floor`).
 
 **Music and sfx.** The user composes the music and adds tracks over time. Dropping files into the
 `music/` or `sfx/` folders must keep working with no code change. `serve.py` lists the folders live; the

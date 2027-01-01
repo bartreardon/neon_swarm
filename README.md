@@ -41,7 +41,7 @@ The CA's private key lives in `~/Library/Application Support/mkcert`. Anything h
 | Recenter (VR), reset view (desktop) | C | Y / △ |
 | Fullscreen on and off (desktop) | F (use Tab for the menu there: in Safari, Esc leaves fullscreen) | |
 | Mute music | M | (menu) |
-| Playfield height, distance, tilt; star motion | Menu → Settings | Menu → Settings |
+| Playfield size (VR), height, distance, tilt; star motion | Menu → Settings | Menu → Settings |
 | Music / effects volume | (menu) / V | (menu) |
 | Perf readout | P | View / Create |
 | Stereo bench | B | |
@@ -56,6 +56,8 @@ The menu has the volumes, a **jukebox** that plays any track on its own, an **en
 **Phones and tablets:** on-screen controls appear on touch screens. The first tap (TAP TO BEGIN) turns the sound on. A thumb stick on the left steers (it centres wherever your thumb lands), and holding anywhere on the lower right fires. A missile button appears when you have missiles, MENU is top left, or top right in full screen (it becomes BACK inside the menu), and at game over there are PLAY AGAIN and NO buttons. Settings → Touch controls swaps the sides. Settings → Play in silent mode (iPhone and iPad, off to begin with) plays sound even when the device is silenced, and may stop other apps' audio. The game goes silent while it's in the background. On touch screens the menu is a list with large rows to tap and ◀ ▶ buttons for settings. Full screen is in the menu and on the ⛶ button (top right) where the browser allows it. iPhone Safari doesn't let pages go full screen, so there it's Share → Add to Home Screen, which opens the game as an app with no browser bars. Pinch with two fingers on the open screen to zoom; Reset view goes back to the default. On screens narrower than 16:9, such as a phone held upright, the camera steps back so the whole playfield fits.
 
 Drag with the mouse to look around; double-click resets the view. The game pauses itself when the tab is hidden or the headset's system overlay opens.
+
+In VR, Settings → Playfield size goes from the arcade-table 2 x 3 m up to a football pitch, 68 x 109 m. It fills the same part of your view, and plays the same, but looks far bigger and further away.
 
 Desktop and VR save their playfield layouts separately. The VR layout is relative to your eye height, measured when you enter VR or recenter, so it works seated or standing.
 

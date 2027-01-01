@@ -22,10 +22,13 @@ export function createPlayfield(field) {
   group.add(surface, gridLines, rails);
 
   // jolt: a small offset along the plane's normal (the death shake)
+  // field.scale enlarges it around the player's eyes, at height field.eyeY (see SIZES in config.js)
   function apply(jolt = 0) {
+    const k = field.scale ?? 1, eyeY = field.eyeY ?? 0;
     group.rotation.x = THREE.MathUtils.degToRad(field.tilt);
-    group.position.set(0, field.height, -field.distance);
-    group.translateY(jolt);
+    group.position.set(0, eyeY + (field.height - eyeY) * k, -field.distance * k);
+    group.translateY(jolt * k);
+    group.scale.setScalar(k);
     group.updateMatrixWorld();
   }
   apply();
@@ -59,7 +62,7 @@ export function createBackdrop(count = 2500) {
 // Stars streaming towards the player, as if flying into the field. A tunnel around the player's line of travel
 // stays empty so nothing flies past your face (comfort in VR). Lives in the stage, so it follows recentering.
 export function createStarStream(count = 1500) {
-  const NEAR = 25, FAR = -180, SPREAD = 90, TUNNEL = 14;
+  const NEAR = 25, FAR = -180, SPREAD = 90, TUNNEL = 14, STAR = 0.18;
   const pos = new Float32Array(count * 3);
   const col = new Float32Array(count * 3);
   const c = new THREE.Color();
@@ -69,10 +72,16 @@ export function createStarStream(count = 1500) {
     pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
   };
   for (let i = 0; i < count; i++) { place(i, FAR + Math.random() * (NEAR - FAR)); starColor(c).toArray(col, i * 3); }
-  const obj = points(pos, col, new THREE.PointsMaterial({ size: 0.18, sizeAttenuation: true, vertexColors: true, fog: false, depthWrite: false }));
+  const obj = points(pos, col, new THREE.PointsMaterial({ size: STAR, sizeAttenuation: true, vertexColors: true, fog: false, depthWrite: false }));
   const attr = obj.geometry.attributes.position;
   obj.frustumCulled = false;
 
+  // enlarged with the playfield, so the stars stay behind it
+  obj.userData.resize = (k, eyeY) => {
+    obj.scale.setScalar(k);
+    obj.position.y = eyeY * (1 - k);
+    obj.material.size = STAR * k; // (point sizes ignore the object's scale)
+  };
   obj.userData.update = (dt, speed) => {
     if (!speed) return;
     for (let i = 0; i < count; i++) {

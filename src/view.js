@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PROFILES, opts } from './config.js';
+import { PROFILES, SIZES, FIELD, opts } from './config.js';
 
 // Where the playfield sits. Desktop and VR keep separate, saved layouts. In VR the layout is relative to
 // your eyes, measured when you enter VR or recenter, so it works seated or standing. The `stage` group
@@ -35,7 +35,18 @@ export function createView({ renderer, scene, camera, playfield, field }) {
     stage.position.set(0, 0, 0);
     stage.rotation.set(0, 0, 0);
     eyeY = opts.eyeHeight;
+    place(); // back to the desktop layout before the camera is aimed at it
   });
+
+  function place(jolt) {
+    const pr = prof[mode()];
+    field.distance = pr.distance;
+    field.tilt = pr.tilt;
+    field.height = mode() === 'vr' ? eyeY - pr.below : pr.height;
+    field.scale = mode() === 'vr' ? pr.size : 1; // without two eyes it would look the same at any size
+    field.eyeY = eyeY;
+    playfield.apply(jolt);
+  }
 
   const head = new THREE.Object3D(); // the player's head in world space, either mode
   head.position.set(0, eyeY, 0);
@@ -71,11 +82,7 @@ export function createView({ renderer, scene, camera, playfield, field }) {
       head.updateMatrixWorld();
       stage.updateMatrixWorld();
 
-      const pr = prof[mode()];
-      field.distance = pr.distance;
-      field.tilt = pr.tilt;
-      field.height = mode() === 'vr' ? eyeY - pr.below : pr.height;
-      playfield.apply(jolt);
+      place(jolt);
     },
 
     adjust(action) {
@@ -87,16 +94,19 @@ export function createView({ renderer, scene, camera, playfield, field }) {
       if (action === 'tiltDown') pr.tilt = Math.max(-10, pr.tilt - 2.5);
       if (action === 'farther') pr.distance = Math.min(4, pr.distance + 0.1);
       if (action === 'nearer') pr.distance = Math.max(0.3, pr.distance - 0.1);
+      const size = { bigger: 1, smaller: -1 }[action];
+      if (size && vr) pr.size = SIZES[Math.min(SIZES.length - 1, Math.max(0, SIZES.indexOf(pr.size) + size))];
       if (action === 'reset') Object.assign(pr, PROFILES[mode()]);
       save();
     },
 
     // the menu's values: height is how far below the eyes in VR, height off the floor on desktop
     get layout() {
-      const pr = prof[mode()];
+      const pr = prof[mode()], k = field.scale, m = (x, digits) => `${(x * k).toFixed(k >= 10 ? 0 : digits)} m`;
       return {
-        height: mode() === 'vr' ? `${pr.below.toFixed(2)} m below eyes` : `${pr.height.toFixed(2)} m`,
-        distance: `${pr.distance.toFixed(1)} m`,
+        size: `${Math.round(FIELD.width * k)} x ${Math.round(FIELD.length * k)} m`,
+        height: mode() === 'vr' ? `${m(pr.below, 2)} below eyes` : m(pr.height, 2),
+        distance: m(pr.distance, 1),
         tilt: `${pr.tilt}°`,
       };
     },

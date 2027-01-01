@@ -5,8 +5,12 @@ const num = (key, fallback) => (params.has(key) ? parseFloat(params.get(key)) : 
 // Starting layouts. Adjustments made in-game are saved per mode in localStorage (R resets).
 export const PROFILES = {
   desktop: { distance: 0.8, height: 0.9, tilt: 25 }, // height = near edge above the floor
-  vr: { distance: 1.2, below: 0.8, tilt: 14.5 },     // below = near edge under your eyes; far end ends ~eye height
+  vr: { distance: 1.2, below: 0.8, tilt: 14.5, size: 1 }, // below = near edge under your eyes; far end ends ~eye height
 };
+
+// VR playfield sizes: everything is enlarged this many times around your eyes, so it fills the same part of your
+// view but looks that much bigger and further away. The last is a football pitch, 68 x 109 m.
+export const SIZES = [1, 3, 10, 34];
 
 export const FIELD = {
   width: num('width', 2.0),   // playfield width

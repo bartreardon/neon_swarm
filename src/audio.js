@@ -51,9 +51,14 @@ if (globalThis.addEventListener) {
   for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click']) addEventListener(ev, unlockAudio, { capture: true });
 }
 
-function setPos(node, v, prefix = 'position') {
-  if (node[`${prefix}X`]) { node[`${prefix}X`].value = v.x; node[`${prefix}Y`].value = v.y; node[`${prefix}Z`].value = v.z; }
-  else node.setPosition(v.x, v.y, v.z);
+// With the playfield enlarged k times in VR, distances are shrunk back for sound, or it would all be too faint
+let posScale = 1;
+export const setWorldScale = (k) => { posScale = 1 / k; };
+
+function setPos(node, v) {
+  const x = v.x * posScale, y = v.y * posScale, z = v.z * posScale;
+  if (node.positionX) { node.positionX.value = x; node.positionY.value = y; node.positionZ.value = z; }
+  else node.setPosition(x, y, z);
 }
 
 function output(pos) {
@@ -293,12 +298,11 @@ export function updateAudio(head) {
   fwd.set(0, 0, -1).applyQuaternion(q);
   up.set(0, 1, 0).applyQuaternion(q);
   const L = ctx.listener;
+  setPos(L, p);
   if (L.positionX) {
-    setPos(L, p);
     L.forwardX.value = fwd.x; L.forwardY.value = fwd.y; L.forwardZ.value = fwd.z;
     L.upX.value = up.x; L.upY.value = up.y; L.upZ.value = up.z;
   } else {
-    L.setPosition(p.x, p.y, p.z);
     L.setOrientation(fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
   }
   if (laserLoop && ctx.currentTime > laserLoop.until) { // the beam stopped: fade the hum out

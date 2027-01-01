@@ -7,7 +7,7 @@ import { createPanel } from './panel.js';
 import { createPlayfield, createBackdrop, createStarStream } from './scenery.js';
 import { createView } from './view.js';
 import { createGame } from './game.js';
-import { sfx, updateAudio, audioRunning, suspendAudio, canPlayInSilent, playsInSilent, togglePlayInSilent, cycleVolume, stepVolume, volumes, toggleMute } from './audio.js';
+import { sfx, updateAudio, audioRunning, suspendAudio, canPlayInSilent, playsInSilent, togglePlayInSilent, setWorldScale, cycleVolume, stepVolume, volumes, toggleMute } from './audio.js';
 import { createMusic } from './music.js';
 import { loadTrackList, createTrackPlayer } from './tracks.js';
 import { createMenu } from './menu.js';
@@ -31,7 +31,8 @@ navigator.xr?.isSessionSupported('immersive-vr').then((ok) => { if (ok) document
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000006);
 scene.fog = new THREE.Fog(0x000006, 6, 16);
-scene.add(new THREE.HemisphereLight(0xaabbff, 0x201030, 1.2), createBackdrop());
+const backdrop = createBackdrop();
+scene.add(new THREE.HemisphereLight(0xaabbff, 0x201030, 1.2), backdrop);
 
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 400);
 const field = { ...FIELD, height: 0, distance: 0, tilt: 0 };
@@ -40,6 +41,22 @@ const view = createView({ renderer, scene, camera, playfield, field });
 const stars = createStarStream();
 view.stage.add(stars);
 view.update(null, 0);
+
+// the playfield's size in VR (Settings): the sky, haze, sounds and view distance grow with it
+let worldScale = 1;
+function sizeWorld() {
+  const k = field.scale;
+  stars.userData.resize(k, view.eyeY);
+  if (k === worldScale) return;
+  worldScale = k;
+  backdrop.scale.setScalar(k);
+  scene.fog.near = 6 * k;
+  scene.fog.far = 16 * k;
+  camera.near = k > 1 ? 0.1 : 0.05;
+  camera.far = 400 * k;
+  camera.updateProjectionMatrix();
+  setWorldScale(k);
+}
 
 const headTmp = new THREE.Vector3();
 function headLocal() { // the player's head in playfield coordinates (u, h, v)
@@ -222,6 +239,7 @@ const settingsPage = {
   items: () => {
     const L = view.layout;
     return [
+      renderer.xr.isPresenting && { label: 'Playfield size', value: L.size, onAdjust: (d) => view.adjust(d > 0 ? 'bigger' : 'smaller') },
       { label: 'Playfield height', value: L.height, onAdjust: (d) => view.adjust(d > 0 ? 'heightUp' : 'heightDown') },
       { label: 'Playfield distance', value: L.distance, onAdjust: (d) => view.adjust(d > 0 ? 'farther' : 'nearer') },
       { label: 'Playfield tilt', value: L.tilt, onAdjust: (d) => view.adjust(d > 0 ? 'tiltUp' : 'tiltDown') },
@@ -362,7 +380,7 @@ const menuButton = (() => {
 const fieldTmp = new THREE.Vector3();
 const hands = createHands({
   renderer,
-  toField: (world) => { const l = playfield.group.worldToLocal(fieldTmp.copy(world)); return { u: l.x, v: -l.z }; },
+  toField: (world) => { const l = playfield.group.worldToLocal(fieldTmp.copy(world)); return { u: l.x * field.scale, v: -l.z * field.scale }; }, // in real metres, whatever size the playfield is
   player: () => game.playerPos,
   limit: { u: field.width / 2 - 0.09, ...game.playerVRange },
   onPress: pressAt,
@@ -516,6 +534,7 @@ renderer.setAnimationLoop((time, frame) => {
   handleActions();
   syncMenu();
   view.update(frame, game.joltOffset);
+  sizeWorld();
   if (!paused) game.update(dt);
   music.update({ ...game.music, paused });
   starSpeed += ((paused || !starMotion ? 0 : game.starSpeed) - starSpeed) * Math.min(1, dt * 1.5); // ease, no jumps

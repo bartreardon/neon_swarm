@@ -58,7 +58,7 @@ export function createFx(root) {
     }));
     pts.frustumCulled = false;
     root.add(pts);
-    return { pos, col, geo, n: 0 };
+    return { pos, col, geo, size, material: pts.material, n: 0 };
   });
 
   function glow(set, u, h, v, hex, strength) {
@@ -116,6 +116,7 @@ export function createFx(root) {
       partMesh.instanceMatrix.needsUpdate = true;
       partMesh.instanceColor.needsUpdate = true;
       for (const s of glowSets) {
+        s.material.size = s.size * root.scale.x; // point sizes ignore the playfield's scale
         s.geo.setDrawRange(0, s.n);
         s.geo.attributes.position.needsUpdate = true;
         s.geo.attributes.color.needsUpdate = true;
