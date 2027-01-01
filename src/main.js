@@ -31,7 +31,8 @@ navigator.xr?.isSessionSupported('immersive-vr').then((ok) => { if (ok) document
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000006);
 scene.fog = new THREE.Fog(0x000006, 6, 16);
-scene.add(new THREE.HemisphereLight(0xaabbff, 0x201030, 1.2), createBackdrop());
+const backdrop = createBackdrop();
+scene.add(new THREE.HemisphereLight(0xaabbff, 0x201030, 1.2), backdrop);
 
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 400);
 const field = { ...FIELD, height: 0, distance: 0, tilt: 0 };
@@ -541,7 +542,7 @@ renderer.setAnimationLoop((time, frame) => {
   music.update({ ...game.music, paused });
   starSpeed += ((paused || !starMotion ? 0 : game.starSpeed) - starSpeed) * Math.min(1, dt * 1.5); // ease, no jumps
   stars.userData.update(dt, starSpeed);
-  if (starMotion) nebula.userData.update(dt);
+  if (starMotion) { nebula.userData.update(dt); backdrop.userData.update(dt); }
   perfPanel.mesh.position.y = view.eyeY - 0.1;
   if (gallery) {
     gallery.group.position.set(0, view.eyeY + 0.05, -1.1);

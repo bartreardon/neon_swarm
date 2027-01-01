@@ -45,18 +45,36 @@ function starColor(c) {
   return c.setHSL(0.55 + Math.random() * 0.2, 0.6, 0.5 + Math.random() * 0.5);
 }
 
-// Distant stars on a sphere: fixed pixel size, never move.
-export function createBackdrop(count = 2500) {
+// Distant stars on a sphere, varied as in a real sky: most are faint and small, a few stand out, and their colours
+// run from blue-white through white to yellow and orange. The whole sphere turns very slowly.
+const STAR_COLORS = [[0.25, 0x9db8ff], [0.6, 0xe8eeff], [0.8, 0xfff1d6], [0.93, 0xffd09a], [1, 0xff9f6e]]; // [share up to, colour]
+const SKY_TURN = 0.006; // radians a second: half the nebula's drift
+const SKY_AXIS = new THREE.Vector3(0.25, 1, 0.15).normalize();
+export function createBackdrop(count = 3500) {
   const pos = new Float32Array(count * 3);
   const col = new Float32Array(count * 3);
+  const size = new Float32Array(count);
   const c = new THREE.Color();
   for (let i = 0; i < count; i++) {
     const z = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = 150 + Math.random() * 40;
     const s = Math.sqrt(1 - z * z);
     pos.set([Math.cos(a) * s * r, z * r, Math.sin(a) * s * r], i * 3);
-    starColor(c).toArray(col, i * 3);
+    const bright = Math.pow(Math.random(), 5), pick = Math.random(); // 0 to 1, mostly near 0
+    c.set(STAR_COLORS.find(([upTo]) => pick <= upTo)[1]).multiplyScalar(0.12 + Math.random() * 0.18 + 0.7 * bright).toArray(col, i * 3);
+    size[i] = 1.3 + 2.2 * bright;
   }
-  return points(pos, col, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, fog: false, depthWrite: false }));
+  const material = new THREE.PointsMaterial({ size: 1, sizeAttenuation: false, vertexColors: true, fog: false, depthWrite: false, transparent: true, blending: THREE.AdditiveBlending });
+  material.onBeforeCompile = (shader) => { // a size for each star, and round, soft-edged dots
+    shader.vertexShader = shader.vertexShader.replace('void main() {', 'attribute float starSize;\nvoid main() {')
+      .replace('gl_PointSize = size;', 'gl_PointSize = size * starSize;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>',
+      '#include <color_fragment>\ndiffuseColor.a *= smoothstep(0.5, 0.2, length(gl_PointCoord - 0.5));');
+  };
+  const obj = points(pos, col, material);
+  obj.geometry.setAttribute('starSize', new THREE.BufferAttribute(size, 1));
+  obj.renderOrder = -5; // behind the other see-through things
+  obj.userData.update = (dt) => obj.rotateOnAxis(SKY_AXIS, SKY_TURN * dt);
+  return obj;
 }
 
 // Nebula clouds all around, behind the stars. The clouds are painted once, at the start, into a cube texture; each
