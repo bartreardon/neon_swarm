@@ -7,7 +7,7 @@ import { createPanel } from './panel.js';
 import { createPlayfield, createBackdrop, createStarStream } from './scenery.js';
 import { createView } from './view.js';
 import { createGame } from './game.js';
-import { sfx, updateAudio, audioRunning, cycleVolume, stepVolume, volumes, toggleMute } from './audio.js';
+import { sfx, updateAudio, audioRunning, suspendAudio, canPlayInSilent, playsInSilent, togglePlayInSilent, cycleVolume, stepVolume, volumes, toggleMute } from './audio.js';
 import { createMusic } from './music.js';
 import { loadTrackList, createTrackPlayer } from './tracks.js';
 import { createMenu } from './menu.js';
@@ -221,6 +221,7 @@ const settingsPage = {
       { label: 'Star motion', value: onOff(starMotion), onAdjust: toggleStars },
       { label: 'Perf panel', value: onOff(showPerf), onAdjust: () => { showPerf = !showPerf; } },
       touch.enabled && { label: 'Touch controls', value: touch.flipped ? 'stick right' : 'stick left', onAdjust: () => touch.flip() },
+      canPlayInSilent && touch.enabled && !renderer.xr.isPresenting && { label: 'Play in silent mode', value: onOff(playsInSilent()), onAdjust: togglePlayInSilent },
     ].filter(Boolean);
   },
   footer: () => `Saved separately for ${renderer.xr.isPresenting ? 'VR' : 'desktop'}.${menu.dom ? '' : `\nleft/right: change   ${renderer.xr.isPresenting ? 'B' : 'Backspace'}: back`}`,
@@ -361,10 +362,14 @@ const hands = createHands({
 
 const touch = createTouch({ input, onFullscreen: canFullscreen ? toggleFullscreen : null, onEntry: (slot, dir) => game.entryTap(slot, dir) });
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) setPaused(true);
+  if (touch.enabled && !renderer.xr.isPresenting) suspendAudio(document.hidden); // phones and tablets go silent in the background
+});
 renderer.xr.addEventListener('sessionstart', () => {
   const session = renderer.xr.getSession();
   session.addEventListener('visibilitychange', () => { if (session.visibilityState !== 'visible') setPaused(true); });
+  suspendAudio(false); // in case the page counted as hidden on the way into VR
   setPaused(false);
   if (!opts.gallery) menuButton.visible = true;
 });

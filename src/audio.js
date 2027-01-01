@@ -309,6 +309,26 @@ export function updateAudio(head) {
   }
 }
 
+// stop all sound while the game is in the background, and carry on from the same place afterwards
+export function suspendAudio(on) {
+  if (!ctx) return;
+  (on ? ctx.suspend() : ctx.resume()).catch(() => {}); // if iOS refuses the resume, the next touch does it
+}
+
+// iOS silent mode mutes Web Audio unless the page says it's media playback, which also stops other apps'
+// audio, so it's a setting, off to begin with. Safari only (the Audio Session API).
+const SILENT_KEY = 'neonSwarmSilentMode';
+export const canPlayInSilent = !!globalThis.navigator?.audioSession;
+let inSilent = canPlayInSilent && localStorage.getItem(SILENT_KEY) === 'on';
+const applySession = () => { if (canPlayInSilent) navigator.audioSession.type = inSilent ? 'playback' : 'auto'; };
+applySession();
+export const playsInSilent = () => inSilent;
+export function togglePlayInSilent() {
+  inSilent = !inSilent;
+  localStorage.setItem(SILENT_KEY, inSilent ? 'on' : 'off');
+  applySession();
+}
+
 export const audioRunning = () => ctx?.state === 'running';
 
 // for the music engine: null until the first user gesture has unlocked audio
