@@ -43,10 +43,11 @@ export function unlockAudio() {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     decodeAssets();
   }
-  if (ctx.state === 'suspended') ctx.resume();
+  if (ctx.state !== 'running') ctx.resume().catch(() => {}); // 'suspended', or iOS's 'interrupted' (a call, or switching apps)
 }
 if (globalThis.addEventListener) {
-  // iOS only unlocks audio on a release (touchend), not a press
+  // iOS only unlocks audio on a release, not a press, and it seems not after a hold or a drag (the stick and
+  // fire zones), so touch.js also opens with a button to tap
   for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click']) addEventListener(ev, unlockAudio, { capture: true });
 }
 
@@ -307,6 +308,8 @@ export function updateAudio(head) {
     else followers.delete(f);
   }
 }
+
+export const audioRunning = () => ctx?.state === 'running';
 
 // for the music engine: null until the first user gesture has unlocked audio
 export const audioOut = () => (ctx ? { ctx, bus: musicBus, noise: noiseBuf } : null);

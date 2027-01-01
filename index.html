@@ -9,12 +9,16 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <!-- no apple-mobile-web-app-status-bar-style: with black-translucent, iOS 26+ blurs the top of the page -->
   <meta name="apple-mobile-web-app-title" content="Neon Swarm">
   <meta name="theme-color" content="#000006">
   <style>
     html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: ui-monospace, Menlo, monospace; }
-    #game { display: block; width: 100vw !important; height: 100vh !important; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    #game { display: block; width: 100vw !important; height: 100% !important; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    /* iOS 26+ fades the top of Home Screen apps unless a fixed, full-width, solid-coloured element over 10px tall
+       is topmost there; it then fills the status bar with that colour. background-clip keeps it invisible. */
+    #topstrip { position: fixed; z-index: 7; top: 0; left: 0; right: 0; height: 12px; pointer-events: none;
+      background-color: #000006; -webkit-background-clip: text; background-clip: text; }
     pre { position: fixed; left: 8px; margin: 0; pointer-events: none; white-space: pre; }
     #perf { top: 8px; padding: 8px 10px; background: rgba(0, 0, 0, .65); color: #8ff; font-size: 12px; line-height: 1.4; border-radius: 6px; }
     #VRButton { bottom: 66px !important; } /* bottom centre, just above the help text */
@@ -28,6 +32,7 @@
   </script>
 </head>
 <body>
+  <div id="topstrip"></div>
   <pre id="perf" style="display: none"></pre>
   <pre id="help">Move ←→↑↓ or WASD · Fire Space · Missile X · Start Enter · Menu Esc (music, jukebox, enemy guide, settings)     <span id="padhelp">Controller: stick/d-pad move · A/✕ fire · X/□ missile · Menu/Options: menu</span>
 Drag mouse to look (double-click or C resets) · F fullscreen · M mute music · click menu rows · P perf · B stereo bench · T stress level

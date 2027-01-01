@@ -22,6 +22,10 @@ const CSS = `
   color: #9fdfff; background: rgba(4, 8, 32, .7); border: 2px solid rgba(60, 240, 255, .6); border-radius: 14px; padding: 10px 16px; }
 #touch button:active, #touch button.down { background: rgba(60, 240, 255, .3); }
 #touch .menu { top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); }
+/* iPadOS puts its own exit button over the top left corner in fullscreen: move over beside ours */
+:is(:fullscreen, :-webkit-full-screen) #touch .menu { left: auto; right: calc(72px + env(safe-area-inset-right)); }
+#touch .begin { inset: 0; width: 100%; height: 100%; box-sizing: border-box; display: none; border: 0; border-radius: 0; background: none; font-size: 22px; padding: 45vh 0 0; }
+#touch .begin:active { background: none; color: #fff; }
 #touch .full { top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); font-size: 20px; padding: 6px 12px; }
 #touch .missile { width: 84px; height: 84px; border-radius: 50%; padding: 0; color: #ffb38a; border-color: rgba(255, 138, 80, .75); display: none; }
 #touch .prompt { left: 50%; transform: translateX(-50%); bottom: calc(22% + env(safe-area-inset-bottom)); display: none; gap: 18px; pointer-events: none; }
@@ -45,6 +49,7 @@ export function createTouch({ input, onFullscreen, onEntry }) {
   root.innerHTML = `
     <div class="zone side-a"><div class="ring base"></div><div class="ring knob"></div></div>
     <div class="zone side-b"><div class="ring fire">FIRE</div></div>
+    <button class="begin">TAP TO BEGIN</button>
     <button class="missile">MSL</button>
     <button class="menu">MENU</button>
     <button class="full" aria-label="Full screen">⛶</button>
@@ -149,6 +154,11 @@ export function createTouch({ input, onFullscreen, onEntry }) {
   for (const b of root.querySelectorAll?.('.entry button[data-k]') ?? []) b.addEventListener('pointerdown', (e) => { e.preventDefault(); onEntry?.(+b.dataset.k, +b.dataset.d); });
   letterEls.forEach((el, k) => el.addEventListener('pointerdown', () => onEntry?.(k, 0)));
   $('.ok').addEventListener('pointerdown', (e) => { e.preventDefault(); onEntry?.(3, 0); });
+  // the first tap: a real click on a real button, which is what iOS reliably unlocks audio from (audio.js
+  // listens for it). Shown once at most, so a device that never unlocks can still play.
+  const beginBtn = $('.begin');
+  let begun = false;
+  beginBtn.addEventListener('click', () => { begun = true; });
   const fullBtn = $('.full');
   if (onFullscreen) fullBtn.addEventListener('click', onFullscreen); // a click: browsers only allow fullscreen from one
   else fullBtn.style.display = 'none';
@@ -181,7 +191,7 @@ export function createTouch({ input, onFullscreen, onEntry }) {
       layout();
     },
     // once per frame: what to show, from the game's state
-    update({ xr, menu, playing, missiles, prompting, entering = false, entry = null }) {
+    update({ xr, menu, playing, missiles, prompting, entering = false, entry = null, audioOn = true }) {
       const show = wanted && !xr;
       if (show !== shown) {
         shown = show;
@@ -194,7 +204,10 @@ export function createTouch({ input, onFullscreen, onEntry }) {
       menuOpen = menu;
       menuBtn.textContent = menu ? 'BACK' : 'MENU';
       // the controls step aside while the menu is up, so taps reach it
-      const controls = !menu && !prompting && !entering;
+      if (audioOn || playing) begun = true; // unlocked some other way, or started with a controller
+      const begin = !begun && !menu;
+      beginBtn.style.display = begin ? 'block' : 'none';
+      const controls = !begin && !menu && !prompting && !entering;
       entryBox.style.display = entry && !menu ? 'flex' : 'none';
       if (entry) letterEls.forEach((el, k) => { el.textContent = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[entry.letters[k]]; el.classList.toggle('on', entry.pos === k); });
       zoneA.style.display = zoneB.style.display = controls ? '' : 'none';

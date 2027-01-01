@@ -7,7 +7,7 @@ import { createPanel } from './panel.js';
 import { createPlayfield, createBackdrop, createStarStream } from './scenery.js';
 import { createView } from './view.js';
 import { createGame } from './game.js';
-import { sfx, updateAudio, cycleVolume, stepVolume, volumes, toggleMute } from './audio.js';
+import { sfx, updateAudio, audioRunning, cycleVolume, stepVolume, volumes, toggleMute } from './audio.js';
 import { createMusic } from './music.js';
 import { loadTrackList, createTrackPlayer } from './tracks.js';
 import { createMenu } from './menu.js';
@@ -203,7 +203,7 @@ const mainPage = {
   ].filter(Boolean),
   footer: () => (renderer.xr.isPresenting
     ? `${input.label('south')} or pinch: select   ${input.label('east')}: back   left/right: change\n${input.label('menu')}: resume   ${input.label('north')}: recenter`
-    : menu.dom ? 'Tap a row to choose, ◀ ▶ to change.\nBACK (top left) goes back; on this page it resumes.'
+    : menu.dom ? 'Tap a row to choose, ◀ ▶ to change.\nBACK (top corner) goes back; on this page it resumes.'
     : 'Enter or click: select   Backspace: back   arrows: move, change\nEsc: resume   drag to look around, double-click to reset'),
 };
 
@@ -498,7 +498,7 @@ renderer.setAnimationLoop((time, frame) => {
     if (flat) document.body.append(hud); else hud.remove();
   }
   if (flat) game.boardCanvas.style.display = menu.open ? 'none' : ''; // out of the way of the menu and the guide's model
-  touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting && !game.entering, entering: game.entering, entry: game.entry });
+  touch.update({ xr: renderer.xr.isPresenting, menu: menu.open, playing: game.playing, missiles: game.missiles, prompting: game.prompting && !game.entering, entering: game.entering, entry: game.entry, audioOn: audioRunning() });
   handleActions();
   view.update(frame, game.joltOffset);
   if (!paused) game.update(dt);
